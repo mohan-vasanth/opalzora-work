@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Opalzora Live View App</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE  brand app for home-building customers; calm, trustworthy, matches the Opalzora Phase 1 pamphlet
+   IDEA   the printed Opalzora pamphlet turned into a live customer portal: same header, chevron tags, cream panels, navy bars
+   PICTURE the live site camera frame (home + live screen), then daily photo cards with navy caption bars
+   COLOUR white ground, navy #0b2d5b, Opalzora blue #1767b9, green #6aa336, cream panels #f8f3ea, gold for the headline badge
+   TYPE   Lato 300/900 for titles (light line + heavy line), Lato 400/700 for text
+   LAYOUT laptop: header, sticky navy tab bar, two-column screens; phone: header, stacked screen, fixed navy tab bar at bottom */
+:root{color-scheme:light;--navy:#0b2d5b;--blue:#1767b9;--green:#6aa336;--green-d:#4f8a1f;--cream:#faf6f0;--card:#f8f3ea;--ink:#1c2530;--gray:#5b6470;--muted:#8a919a;--line:#e4ded3;--gold:#d6a21e;--gold-2:#a8760c;--gold-bg:#fdf4d8;--gold-bd:#e9c25a;--red:#e53935}
+*{box-sizing:border-box;min-width:0;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{background:#fff}
+body{font:15px/1.55 'Lato',Arial,sans-serif;color:var(--ink);overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+img{display:block;max-width:100%}
+svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.wrap{max-width:1140px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+
+/* header (pamphlet header) */
+.top{background:#fff;padding-top:env(safe-area-inset-top,0px)}
+.top .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:18px 14px;gap:12px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{width:48px}
+.brand .wm{font-weight:700;font-size:17px;letter-spacing:3.4px;line-height:1}
+.brand .sub{font-size:11px;color:var(--gray);margin-top:6px}
+.top .r{text-align:right}
+.top .r .k{font-weight:700;font-size:12px;letter-spacing:2.2px;color:var(--blue)}
+.top .r .v{font-size:11px;letter-spacing:1px;color:var(--gray);margin-top:6px}
+.rule{height:1px;background:var(--line);position:relative}
+.rule::before{content:"";position:absolute;left:0;top:-1px;width:48px;height:3px;background:var(--green)}
+
+/* navy tab bar (pamphlet footer bar) */
+.nav{background:var(--navy);position:sticky;top:0;z-index:30}
+.nav .wrap{display:flex;gap:4px}
+.nav button{display:flex;align-items:center;gap:8px;height:52px;padding:0 16px;color:rgba(255,255,255,.72);font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;position:relative}
+.nav button svg{font-size:17px}
+.nav button:hover{color:#fff}
+.nav button[aria-current=page]{color:#fff}
+.nav button[aria-current=page]::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:3px;background:var(--green)}
+.nav .call{margin-left:auto;display:flex;align-items:center;gap:10px;color:#fff;padding-left:18px;border-left:1px solid rgba(255,255,255,.3);margin-block:10px}
+.nav .call i{font-style:normal;display:block;font-size:10px;letter-spacing:1.6px;opacity:.85}
+.nav .call b{display:block;font-size:14px;letter-spacing:.4px}
+
+/* shared pamphlet components */
+.tag{position:relative;display:inline-flex;align-items:center;height:30px;background:var(--navy);color:#fff;font-weight:700;font-size:12px;letter-spacing:2px;padding:0 34px 0 20px;clip-path:polygon(0 0,100% 0,calc(100% - 15px) 100%,0 100%);white-space:nowrap;text-transform:uppercase}
+.tag::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--green)}
+.tag.full{display:flex;width:100%;white-space:normal;height:auto;min-height:30px;padding-block:7px;line-height:1.3}
+.sec{margin-top:30px}
+.sec > .tag{margin-bottom:14px}
+.kick{display:flex;align-items:center;gap:8px;font-weight:300;font-size:clamp(20px,3vw,26px);color:var(--blue);letter-spacing:.5px;line-height:1}
+.kick::after{content:"";width:min(200px,30vw);height:2px;background:var(--green)}
+.h1{font-weight:900;font-size:clamp(30px,5.4vw,46px);line-height:1.05;letter-spacing:.2px;margin-top:6px;text-transform:uppercase}
+.lead{font-size:15px;color:var(--gray);margin-top:8px;max-width:62ch}
+.card{background:var(--card);border-radius:8px;padding:16px}
+.ic{flex:none;width:36px;height:36px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center;font-size:17px;position:relative}
+.ic em{position:absolute;right:-5px;top:-4px;width:18px;height:18px;border-radius:50%;background:var(--gold);color:#fff;font-style:normal;font-size:9px;font-weight:900;display:grid;place-items:center;border:1.5px solid #fff}
+.ck{display:flex;gap:9px;align-items:flex-start;line-height:1.45}
+.ck + .ck{margin-top:9px}
+.ck .c{flex:none;width:18px;height:18px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:11px;margin-top:1px}
+.ck .c svg{stroke-width:3.2}
+.ck .c.next{background:var(--blue)}
+.ck .c.next svg{stroke-width:2.6}
+.photo{position:relative;border-radius:7px;overflow:hidden;background:#d9d4cb;display:block;width:100%;text-align:left}
+.photo img{width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .4s}
+.photo:hover img{transform:scale(1.03)}
+.photo .cap{position:absolute;left:0;right:0;bottom:0;background:var(--navy);border-top:3px solid var(--green);color:#fff;font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;padding:7px 10px 6px;display:flex;justify-content:space-between;gap:8px}
+.photo .cap span{font-weight:400;letter-spacing:.3px;opacity:.85;white-space:nowrap}
+.pill-s{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;border-radius:20px;padding:4px 10px;white-space:nowrap}
+.pill-s.ok{background:#e7f2dc;color:var(--green-d)}
+.pill-s.up{background:#eceef1;color:var(--gray)}
+.pill-s.live{background:var(--red);color:#fff}
+.pill-s.off{background:#55606c;color:#fff}
+.pill-s.live::before,.pill-s.off::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--blue);color:#fff;font-weight:700;font-size:13px;letter-spacing:1.2px;text-transform:uppercase;padding:0 18px;height:44px;border-radius:6px}
+.btn:hover{background:#125aa3}
+.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.chip{flex:none;border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;text-align:center;min-width:72px}
+.chip b{display:block;font-size:18px;font-weight:900;line-height:1.1;color:var(--ink)}
+.chip span{display:block;font-size:11px;font-weight:700;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+.chip[aria-pressed=true]{background:var(--navy);border-color:var(--navy)}
+.chip[aria-pressed=true] b,.chip[aria-pressed=true] span{color:#fff}
+.chip:focus-visible,.nav button:focus-visible,.btn:focus-visible,.photo:focus-visible,.acc-h:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+main{padding-bottom:40px}
+[data-view]{padding-top:28px}
+
+/* home */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:36px;align-items:start}
+.phase{display:flex;align-items:center;gap:14px}
+.phase .tag{font-size:13px;letter-spacing:3px;padding:0 30px 0 14px}
+.phase .tag::before{display:none}
+.phase .ln{flex:1;max-width:220px;height:2px;background:var(--green)}
+.ttl{margin-top:16px;line-height:1}
+.ttl .l{font-weight:300;font-size:clamp(30px,4.6vw,42px);letter-spacing:1.5px}
+.ttl .b{font-weight:900;font-size:clamp(42px,6.6vw,60px);color:var(--blue);margin-top:4px}
+.gold{margin-top:20px;position:relative;border:1.5px solid var(--gold-bd);background:var(--gold-bg);border-radius:32px;padding:10px 20px 10px 70px;max-width:340px;min-height:60px;display:flex;flex-direction:column;justify-content:center}
+.gold .md{position:absolute;left:-6px;top:50%;transform:translateY(-50%);width:62px;height:62px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9a3,#e2ae2c 55%,#a8760c);box-shadow:0 2px 6px rgba(120,80,0,.35),inset 0 0 0 3px rgba(255,255,255,.35);display:grid;place-items:center;color:#5c3d00;font-size:28px}
+.gold .md::after{content:"";position:absolute;inset:6px;border-radius:50%;border:1.5px dashed rgba(92,61,0,.45)}
+.gold b{font-weight:900;font-size:15px;color:var(--navy)}
+.gold b + b{color:var(--gold-2)}
+.rows{margin-top:24px}
+.rows .rw{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1.5px dashed #d9d2c5}
+.rows .rw .ic{width:30px;height:30px;font-size:15px}
+.rows .rw > span:not(.ic){color:var(--gray);font-size:14px;flex:1}
+.rows .rw b{font-size:14px;text-align:right}
+.livecard{position:relative;border-radius:8px;overflow:hidden;background:#111;box-shadow:0 14px 34px rgba(11,45,91,.18)}
+.livecard img{width:100%;aspect-ratio:4/3;object-fit:cover}
+.livecard .ov{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:12px}
+.livecard .bt{position:absolute;left:0;right:0;bottom:0;padding:40px 16px 14px;background:linear-gradient(180deg,transparent,rgba(5,20,45,.85));color:#fff;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.livecard .bt i{font-style:normal;display:block;font-size:11px;letter-spacing:1.6px;color:#bfe39a;font-weight:700}
+.livecard .bt b{display:block;font-size:17px;margin-top:2px}
+.livecard .bt small{display:block;font-size:12px;opacity:.85;margin-top:2px}
+.camtag{background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:700;letter-spacing:1px;border-radius:4px;padding:4px 8px}
+.stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:relative;margin-top:6px}
+.stages::before{content:"";position:absolute;left:10%;right:10%;top:17px;height:3px;background:#e3ddd2}
+.stages .bar{position:absolute;left:10%;top:17px;height:3px;background:var(--green)}
+.st{text-align:center;position:relative;padding:0 4px}
+.st .dot{width:37px;height:37px;border-radius:50%;margin:0 auto;display:grid;place-items:center;background:#fff;border:3px solid #e3ddd2;color:var(--muted);font-size:15px;font-weight:900}
+.st.done .dot{background:var(--green);border-color:var(--green);color:#fff}
+.st.now .dot{border-color:var(--blue);color:var(--blue);box-shadow:0 0 0 5px rgba(23,103,185,.15)}
+.st b{display:block;font-size:12px;margin-top:8px;line-height:1.3}
+.st span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.st.now b{color:var(--blue)}
+.feats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.feat{background:var(--card);border-radius:8px;padding:16px;text-align:left;display:flex;flex-direction:column;gap:10px;border:1.5px solid transparent;transition:border-color .2s}
+.feat:hover{border-color:var(--blue)}
+.feat .t{font-size:12px;font-weight:700;letter-spacing:1px;color:var(--blue);text-transform:uppercase}
+.feat .v{font-size:15px;font-weight:700;line-height:1.35}
+.feat .s{font-size:13px;color:var(--gray)}
+.feat .go{margin-top:auto;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--navy);text-transform:uppercase}
+.strip{background:var(--card);border-radius:8px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:16px 6px}
+.strip > div{display:flex;gap:10px;align-items:center;padding:4px 14px;border-left:1px solid #e2d9ca}
+.strip > div:first-child{border-left:0}
+.strip b{display:block;color:var(--blue);font-size:12px;letter-spacing:1px;text-transform:uppercase}
+.strip p span{display:block;color:var(--gray);font-size:13px;line-height:1.35;margin-top:2px}
+.closing{margin-top:32px;background:var(--navy);border-radius:8px;overflow:hidden;color:#fff;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);position:relative}
+.closing .tx{padding:28px 30px;position:relative;z-index:1}
+.closing .l1{font-weight:300;font-size:20px}
+.closing .l2{font-weight:900;font-size:22px;line-height:1.3;margin-top:4px}
+.closing .gl{width:80px;height:3px;background:var(--green);margin-top:14px}
+.closing .ph{display:flex;align-items:center;gap:12px;margin-top:14px}
+.closing .ph .ic{background:var(--blue)}
+.closing .ph i{display:block;font-style:normal;font-size:11px;letter-spacing:1.6px;color:#9fd06a;font-weight:700}
+.closing .ph b{display:block;font-size:21px;font-weight:900}
+.closing .ad{font-size:12px;opacity:.85;margin-top:12px;line-height:1.5}
+.closing .im{background:url("images/finished-home.jpg") 40% 50%/cover no-repeat;position:relative;min-height:200px}
+.closing .im::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--navy) 0%,rgba(11,45,91,.4) 35%,rgba(11,45,91,0) 70%)}
+.note{font-size:12px;color:var(--muted);margin-top:14px;text-align:right}
+
+/* live */
+.live-grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:22px;margin-top:22px;align-items:start}
+.frame{position:relative;border-radius:8px;overflow:hidden;background:#05090f;aspect-ratio:16/9}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:pan 26s ease-in-out infinite alternate}
+@keyframes pan{from{transform:scale(1.04) translate(-1%,0)}to{transform:scale(1.1) translate(1.5%,-1%)}}
+@media (prefers-reduced-motion:reduce){.frame img{animation:none}}
+.frame .tl{position:absolute;left:12px;top:12px;display:flex;gap:8px;align-items:center}
+.frame .tr{position:absolute;right:12px;top:12px}
+.frame .bl{position:absolute;left:12px;bottom:12px;color:#fff;font-size:12px;font-weight:700;letter-spacing:.6px;font-variant-numeric:tabular-nums;background:rgba(0,0,0,.45);border-radius:4px;padding:4px 8px}
+.frame .br{position:absolute;right:10px;bottom:10px;width:40px;height:40px;border-radius:6px;background:rgba(0,0,0,.5);color:#fff;display:grid;place-items:center;font-size:18px}
+.frame .off{position:absolute;inset:0;background:rgba(6,18,38,.78);color:#fff;display:grid;place-items:center;text-align:center;padding:20px}
+.frame .off .ic{margin:0 auto 10px;width:48px;height:48px;font-size:22px;background:rgba(255,255,255,.12)}
+.frame .off b{display:block;font-size:18px}
+.frame .off span{display:block;font-size:13px;opacity:.85;margin-top:4px}
+.frame.is-off img{filter:grayscale(.6) brightness(.8);animation:none}
+.camlist{display:grid;gap:10px}
+.cam{display:flex;gap:12px;align-items:center;background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:8px;text-align:left}
+.cam img{width:84px;aspect-ratio:4/3;object-fit:cover;border-radius:5px}
+.cam b{display:block;font-size:13px;letter-spacing:.6px}
+.cam span{display:block;font-size:12px;color:var(--gray);margin-top:2px}
+.cam[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 3px rgba(23,103,185,.12)}
+.info{display:grid;gap:10px;margin-top:12px}
+.info .card{display:flex;gap:12px;align-items:center;padding:12px 14px}
+.info .k{font-size:11px;font-weight:700;letter-spacing:1.4px;color:var(--muted);text-transform:uppercase}
+.info .v{font-size:15px;font-weight:700;color:var(--navy)}
+
+/* photos */
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:14px;margin-top:14px}
+.dayhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px}
+.dayhead .cnt{font-size:13px;color:var(--gray)}
+.lb{position:fixed;inset:0;background:rgba(6,18,38,.94);z-index:60;display:grid;grid-template-rows:auto 1fr auto;padding:max(14px,env(safe-area-inset-top,0px)) 14px max(14px,env(safe-area-inset-bottom,0px))}
+.lb .x{justify-self:end;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;font-size:20px}
+.lb figure{display:grid;place-items:center;min-height:0;position:relative}
+.lb img{max-height:72vh;max-width:min(100%,900px);border-radius:6px;object-fit:contain}
+.lb figcaption{color:#fff;text-align:center;margin-top:12px}
+.lb figcaption b{display:block;font-size:15px;letter-spacing:1px;text-transform:uppercase}
+.lb figcaption span{font-size:13px;opacity:.8}
+.lb .nv{display:flex;justify-content:center;gap:14px}
+.lb .nv button{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;font-size:22px}
+
+/* reports */
+.doc{margin-top:20px;border:1px solid var(--line);border-radius:8px;overflow:hidden;box-shadow:0 8px 24px rgba(11,45,91,.08)}
+.doc .dh{background:var(--navy);color:#fff;padding:18px 22px;border-bottom:4px solid var(--green);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.doc .dh i{font-style:normal;display:block;font-size:11px;letter-spacing:2px;color:#9fd06a;font-weight:700}
+.doc .dh b{display:block;font-size:22px;font-weight:900;margin-top:4px}
+.doc .dh .m{text-align:right;font-size:13px;opacity:.9;line-height:1.5}
+.doc .db{padding:22px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px 30px}
+.doc .db .sec{margin-top:0}
+.doc .wide{grid-column:1/-1}
+.men{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.men .card{padding:12px 14px}
+.men b{display:block;font-size:28px;font-weight:900;color:var(--blue);line-height:1;font-variant-numeric:tabular-nums}
+.men span{display:block;font-size:12px;color:var(--gray);margin-top:4px}
+.men .tot{background:var(--navy)}
+.men .tot b{color:#fff}
+.men .tot span{color:#cfd8e6}
+.mat{width:100%;border-collapse:collapse;font-size:14px}
+.mat th{text-align:left;font-size:11px;letter-spacing:1.4px;color:var(--muted);text-transform:uppercase;padding:0 0 8px;border-bottom:2px solid var(--line)}
+.mat th:last-child,.mat td:last-child{text-align:right;white-space:nowrap}
+.mat td{padding:9px 0;border-bottom:1px solid var(--line)}
+.prog{margin-top:12px}
+.prog .pb{height:10px;border-radius:6px;background:#e9e3d8;overflow:hidden;margin-top:8px}
+.prog .pb i{display:block;height:100%;background:linear-gradient(90deg,var(--green),#8cc152);border-radius:6px}
+.prog .row{display:flex;justify-content:space-between;font-size:13px;font-weight:700}
+.prog .row span{color:var(--blue)}
+
+/* inspections */
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
+.sum .card{display:flex;align-items:center;gap:12px}
+.sum b{display:block;font-size:26px;font-weight:900;line-height:1;color:var(--navy)}
+.sum .card div span{display:block;font-size:12px;color:var(--gray);margin-top:3px;letter-spacing:.4px}
+.acc{margin-top:18px;display:grid;gap:12px}
+.acc-i{border:1.5px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+.acc-i.open{border-color:#cfd9e6}
+.acc-h{width:100%;display:flex;align-items:center;gap:14px;padding:14px 16px;text-align:left}
+.acc-h .ic.done{background:var(--green)}
+.acc-h .ic.up{background:#c6ccd4}
+.acc-h .nm{flex:1}
+.acc-h .nm b{display:block;font-size:15px}
+.acc-h .nm span{display:block;font-size:13px;color:var(--gray);margin-top:1px}
+.acc-h .chev{font-size:18px;color:var(--muted);transition:transform .2s}
+.acc-i.open .chev{transform:rotate(90deg)}
+.acc-b{padding:4px 16px 18px 66px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px}
+.acc-b .ph2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acc-b .rm{grid-column:1/-1;background:var(--card);border-radius:6px;padding:10px 14px;font-size:13px;color:var(--gray)}
+.acc-b .rm b{color:var(--navy)}
+
+/* phone */
+@media (max-width:860px){
+  .hero,.live-grid,.doc .db,.acc-b{grid-template-columns:minmax(0,1fr)}
+  .feats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .strip{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}
+  .strip > div:nth-child(3){border-left:0}
+  .closing{grid-template-columns:minmax(0,1fr)}
+  .closing .im{min-height:170px;order:-1}
+  .closing .im::after{background:linear-gradient(0deg,var(--navy) 0%,rgba(11,45,91,0) 60%)}
+  .acc-b{padding-left:16px}
+  .camlist{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cam{flex-direction:column;align-items:stretch}
+  .cam img{width:100%}
+}
+@media (max-width:760px){
+  .nav{position:fixed;top:auto;bottom:0;left:0;right:0;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .nav .wrap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;padding-left:max(6px,env(safe-area-inset-left,0px));padding-right:max(6px,env(safe-area-inset-right,0px))}
+  .nav button{flex-direction:column;gap:4px;height:62px;padding:0 2px;font-size:10px;letter-spacing:.6px;justify-content:center}
+  .nav button svg{font-size:20px}
+  .nav button[aria-current=page]::after{top:0;bottom:auto;left:18%;right:18%}
+  .nav .call{display:none}
+  main{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+  .brand img{width:40px}
+  .brand .wm{font-size:15px;letter-spacing:2.8px}
+  .brand .sub{font-size:10px}
+  .top .r .v{display:none}
+  .h1{font-size:30px}
+  .doc .dh .m{text-align:left}
+  .sum{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .sum .card{flex-direction:column;align-items:flex-start;padding:12px}
+  .sum .ic{display:none}
+  .st b{font-size:11px}
+  .st span{display:none}
+  .closing .tx{padding:22px 20px}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-cctv" viewBox="0 0 24 24"><path d="M16.75 12h3.632a1 1 0 0 1 .894 1.447l-2.034 4.069a1 1 0 0 1-1.708.134l-2.124-2.97"/><path d="M17.106 9.053a1 1 0 0 1 .447 1.341l-3.106 6.211a1 1 0 0 1-1.342.447L3.61 12.3a2.92 2.92 0 0 1-1.3-3.91L3.69 5.6a2.92 2.92 0 0 1 3.92-1.3z"/><path d="M2 19h3.76a2 2 0 0 0 1.8-1.1L9 15"/><path d="M2 21v-4"/><path d="M7 9h.01"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="i-report" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.810 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></symbol>
+    <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.070 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <img src="images/opalzora-logo.png" alt="Opalzora logo">
+      <div><div class="wm">OPALZORA</div><div class="sub">Infrastructures Private Limited</div></div>
+    </div>
+    <div class="r"><div class="k">LIVE VIEW</div><div class="v">CUSTOMER SERVICE</div></div>
+  </div>
+  <div class="wrap"><div class="rule"></div></div>
+</header>
+
+<nav class="nav" aria-label="Live View sections">
+  <div class="wrap">
+    <button data-go="home"><svg class="i"><use href="#i-home"/></svg>Home</button>
+    <button data-go="live"><svg class="i"><use href="#i-cctv"/></svg>Live CCTV</button>
+    <button data-go="photos"><svg class="i"><use href="#i-camera"/></svg>Photos</button>
+    <button data-go="reports"><svg class="i"><use href="#i-report"/></svg>Reports</button>
+    <button data-go="inspections"><svg class="i"><use href="#i-shield"/></svg>Inspections</button>
+    <div class="call"><svg class="i" style="font-size:18px"><use href="#i-phone"/></svg><div><i>DISCUSS YOUR PROJECT</i><b>93630 55707</b></div></div>
+  </div>
+</nav>
+
+<main>
+  <!-- HOME -->
+  <section data-view="home" class="wrap">
+    <div class="hero">
+      <div>
+        <div class="phase"><div class="tag">MY HOME</div><div class="ln"></div></div>
+        <div class="ttl"><div class="l">OPALZORA</div><div class="b">LIVE VIEW</div></div>
+        <div class="gold">
+          <div class="md"><svg class="i" style="stroke-width:2.2"><use href="#i-eye"/></svg></div>
+          <b>Your Home. Your Eyes.</b><b>Your Peace of Mind.</b>
+        </div>
+        <div class="rows">
+          <div class="rw"><span class="ic"><svg class="i"><use href="#i-user"/></svg></span><span>Client name</span><b>Sample Client</b></div>
+          <div class="rw"><span class="ic"><svg class="i"><use href="#i-pin"/></svg></span><span>Project location</span><b>Tiruchirappalli</b></div>
+          <div class="rw"><span class="ic"><svg class="i"><use href="#i-building"/></svg></span><span>Project type</span><b>Residential · G+1</b></div>
+          <div class="rw"><span class="ic"><svg class="i"><use href="#i-ruler"/></svg></span><span>Built-up area</span><b>1,850 sq ft</b></div>
+        </div>
+      </div>
+      <div>
+        <button class="livecard" data-go="live" style="display:block;width:100%;text-align:left">
+          <img src="images/plinth.jpg" alt="Live camera view of the construction site">
+          <div class="ov"><span id="homeLive"></span><span class="camtag">CAM 01</span></div>
+          <div class="bt">
+            <div><i>LIVE CCTV ACCESS</i><b>Watch your site now</b><small id="homeHours"></small></div>
+            <span class="btn">Open live view <svg class="i"><use href="#i-arrow"/></svg></span>
+          </div>
+        </button>
+        <div class="sec">
+          <div class="tag">CONSTRUCTION STAGE</div>
+          <div class="stages" id="stages"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="tag">TODAY’S UPDATES</div>
+      <div class="feats" id="feats"></div>
+    </div>
+
+    <div class="sec">
+      <div class="tag">OUR COMMITMENT</div>
+      <div class="strip">
+        <div><span class="ic"><svg class="i"><use href="#i-eye"/></svg></span><p><b>Transparency</b><span>At every stage</span></p></div>
+        <div><span class="ic"><svg class="i"><use href="#i-cal"/></svg></span><p><b>Regular updates</b><span>Construction progress updates</span></p></div>
+        <div><span class="ic"><svg class="i"><use href="#i-award"/></svg></span><p><b>Quality focus</b><span>Quality-focused execution</span></p></div>
+        <div><span class="ic"><svg class="i"><use href="#i-chat"/></svg></span><p><b>Confidence</b><span>Better communication and customer confidence</span></p></div>
+      </div>
+    </div>
+
+    <div class="closing">
+      <div class="tx">
+        <div class="l1">We don’t just build your home.</div>
+        <div class="l2">We keep you connected throughout its construction journey.</div>
+        <div class="gl"></div>
+        <div class="ph"><span class="ic"><svg class="i"><use href="#i-phone"/></svg></span><div><i>CALL TO DISCUSS YOUR PROJECT</i><b>93630 55707</b></div></div>
+        <div class="ad">2nd floor, KN Nest, Lalgudi Road, No.1 Tollgate, Tiruchirappalli 621216</div>
+      </div>
+      <div class="im"></div>
+    </div>
+    <p class="note">Sample project data shown for demonstration · Images are illustrative</p>
+  </section>
+
+  <!-- LIVE -->
+  <section data-view="live" class="wrap" hidden>
+    <div class="kick">LIVE VIEW</div>
+    <div class="h1">Live CCTV Access</div>
+    <p class="lead">View your construction site live through your smartphone during mutually agreed daytime hours.</p>
+    <div class="live-grid">
+      <div>
+        <div class="frame" id="frame">
+          <img id="feed" src="images/plinth.jpg" alt="Live site camera">
+          <div class="tl" id="liveBadge"></div>
+          <div class="tr"><span class="camtag" id="camName">CAM 01</span></div>
+          <div class="bl" id="stamp"></div>
+          <button class="br" id="fs" aria-label="Full screen"><svg class="i"><use href="#i-max"/></svg></button>
+          <div class="off" id="offMsg" hidden>
+            <div><span class="ic"><svg class="i"><use href="#i-clock"/></svg></span><b>Outside viewing hours</b><span id="offNext"></span></div>
+          </div>
+        </div>
+        <p class="note" style="text-align:left">Sample camera image · your site’s camera stream appears here.</p>
+      </div>
+      <div>
+        <div class="tag full">SITE CAMERAS</div>
+        <div class="camlist" id="camlist" style="margin-top:12px"></div>
+        <div class="info">
+          <div class="card"><span class="ic"><svg class="i"><use href="#i-clock"/></svg></span><div><div class="k">Agreed viewing hours</div><div class="v" id="hoursTxt"></div></div></div>
+          <div class="card"><span class="ic"><svg class="i"><use href="#i-cctv"/></svg></span><div><div class="k">Camera status</div><div class="v" id="statusTxt"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PHOTOS -->
+  <section data-view="photos" class="wrap" hidden>
+    <div class="kick">LIVE VIEW</div>
+    <div class="h1">Daily Progress Photographs</div>
+    <p class="lead">Daily photographs showing actual construction activities and the work completed at the site.</p>
+    <div class="sec"><div class="chips" id="photoDays" role="group" aria-label="Choose a day"></div></div>
+    <div class="dayhead"><div class="tag" id="photoTag"></div><span class="cnt" id="photoCnt"></span></div>
+    <div class="gal" id="gal"></div>
+  </section>
+
+  <!-- REPORTS -->
+  <section data-view="reports" class="wrap" hidden>
+    <div class="kick">LIVE VIEW</div>
+    <div class="h1">Daily Progress Report</div>
+    <p class="lead">Work completed, manpower, materials, site progress and the plan for the next day, shared every day.</p>
+    <div class="sec"><div class="chips" id="reportDays" role="group" aria-label="Choose a day"></div></div>
+    <div class="doc" id="doc"></div>
+  </section>
+
+  <!-- INSPECTIONS -->
+  <section data-view="inspections" class="wrap" hidden>
+    <div class="kick">LIVE VIEW</div>
+    <div class="h1">Stage-wise Quality Inspections</div>
+    <p class="lead">Updates and photographs of quality inspections at every major construction stage.</p>
+    <div class="sum" id="sum"></div>
+    <div class="acc" id="acc"></div>
+  </section>
+</main>
+
+<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <button class="x" id="lbX" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+  <figure><div><img id="lbImg" alt=""><figcaption><b id="lbCap"></b><span id="lbSub"></span></figcaption></div></figure>
+  <div class="nv"><button id="lbP" aria-label="Previous photo"><svg class="i"><use href="#i-left"/></svg></button><button id="lbN" aria-label="Next photo"><svg class="i"><use href="#i-right"/></svg></button></div>
+</div>
+
+<script>
+{
+/* ---------- sample project data ---------- */
+const HOURS = {from: 9, to: 17};               // agreed daytime viewing window (sample)
+const CAMS = [
+  {id:'CAM 01', name:'Front view', img:'images/plinth.jpg'},
+  {id:'CAM 02', name:'Work area',  img:'images/foundation-pit.jpg'}
+];
+const STAGES = [
+  {n:'Foundation', s:'Completed'},
+  {n:'Plinth & floor base', s:'In progress'},
+  {n:'Super structure', s:'Upcoming'},
+  {n:'RCC frame', s:'Upcoming'},
+  {n:'Plastering', s:'Upcoming'}
+];
+const CURRENT = 1;
+// d = days before today
+const DAYS = [
+  { d:0, pct:70, no:24,
+    photos:[['pcc-flooring','PCC 1:4:8 flooring base','10:40 AM'],['earth-compaction','Earth filling & consolidation','12:15 PM'],['plinth','Plinth level overview','3:30 PM']],
+    work:['PCC 1:4:8 laid as flooring base in living and kitchen areas','Earth filling consolidated in bedroom areas','Curing of plinth masonry continued'],
+    men:[['Masons',3],['Helpers',6],['Site supervisor',1]],
+    mat:[['UltraTech cement','30 bags'],['20 mm jelly','1 unit'],['M-sand','1 unit']],
+    act:'PCC flooring base about 60% complete. Earth filling finished in all rooms.',
+    next:['Complete PCC flooring base in remaining rooms','Curing of PCC','Marking of super structure walls'] },
+  { d:1, pct:58, no:23,
+    photos:[['bituminous-coating','Bituminous coating','11:05 AM'],['plinth-plastering','Plinth plastering','2:20 PM'],['earth-compaction','Earth filling','4:10 PM']],
+    work:['Bituminous coating applied at plinth level','Plinth plastering completed on outer face','Earth filling, first two layers consolidated'],
+    men:[['Masons',2],['Helpers',7],['Site supervisor',1]],
+    mat:[['Earthen soil','4 loads'],['Bituminous coating','2 drums']],
+    act:'Waterproofing at plinth level complete. Earth filling in progress.',
+    next:['Complete earth filling and consolidation','Start PCC 1:4:8 flooring base'] },
+  { d:2, pct:45, no:22,
+    photos:[['plinth-masonry','Plinth masonry in CM 1:5','10:15 AM'],['bricks-at-site','Bricks received at site','12:40 PM']],
+    work:['Plinth masonry with fly ash bricks in CM 1:5 completed','Plinth height checked: 3 ft from existing earth level'],
+    men:[['Masons',4],['Helpers',6],['Site supervisor',1]],
+    mat:[['Fly ash bricks','1,500 nos'],['UltraTech cement','25 bags'],['M-sand','1 unit']],
+    act:'Plinth masonry complete on all sides. Masonry inspection done.',
+    next:['Plinth plastering','Bituminous coating at plinth level'] },
+  { d:3, pct:30, no:21,
+    photos:[['plinth-masonry','Plinth masonry started','9:50 AM'],['column-shuttering','Column work up to plinth','3:05 PM']],
+    work:['Plinth masonry started along the outer walls','Column concrete up to plinth level cured'],
+    men:[['Masons',4],['Helpers',5],['Site supervisor',1]],
+    mat:[['Fly ash bricks','2,500 nos'],['UltraTech cement','20 bags']],
+    act:'Plinth masonry about 40% complete.',
+    next:['Continue plinth masonry on inner walls'] },
+  { d:4, pct:15, no:20,
+    photos:[['concrete-pouring','Column concreting','11:30 AM'],['column-reinforcement','Column reinforcement','9:40 AM'],['footing-inspection','Footing check','4:00 PM']],
+    work:['Column concrete (M20) poured up to plinth level','Curing of footings continued'],
+    men:[['Masons',2],['Helpers',6],['Bar benders',2],['Site supervisor',1]],
+    mat:[['UltraTech cement','35 bags'],['20 mm & 12 mm jelly','2 units'],['ARS 550D CRS TMT','0.4 MT']],
+    act:'Foundation stage complete. Plinth stage begins.',
+    next:['Start plinth masonry with fly ash bricks'] }
+];
+const INSP = [
+  {n:'Foundation inspection', d:12, done:true, by:'Site engineer',
+   pts:['Excavation depth and footing size as per structural drawing','PCC bed level checked','Footing positions verified against drawing'],
+   img:[['foundation-pit','Footing excavation'],['footing-inspection','Footing check']], rm:'Footings ready for reinforcement.'},
+  {n:'Reinforcement inspection', d:9, done:true, by:'Site engineer',
+   pts:['ARS 550D CRS TMT bar sizes as per drawing','Bar spacing and cover blocks checked','Column alignment checked'],
+   img:[['column-reinforcement','Column reinforcement'],['beam-reinforcement','Reinforcement check']], rm:'Cleared for concreting.'},
+  {n:'Concrete work inspection', d:6, done:true, by:'Site engineer',
+   pts:['M20 mix as specified','Compaction during pouring checked','Curing started on time'],
+   img:[['concrete-pouring','Concrete pouring'],['column-shuttering','Column concrete']], rm:'Concrete work accepted. Curing in progress.'},
+  {n:'Masonry inspection', d:2, done:true, by:'Site engineer',
+   pts:['Fly ash bricks in CM 1:5 for plinth','Plinth height 3 ft from existing earth level','Line, level and plumb checked'],
+   img:[['plinth-masonry','Plinth masonry'],['bricks-at-site','Bricks at site']], rm:'Plinth masonry accepted.'},
+  {n:'Plumbing inspection', done:false, when:'At the plumbing stage'},
+  {n:'Electrical inspection', done:false, when:'At the electrical stage'}
+];
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const ico = (id, cls='') => `<svg class="i ${cls}"><use href="#i-${id}"/></svg>`;
+const dayDate = d => { const t = new Date(); t.setHours(12,0,0,0); t.setDate(t.getDate() - d); return t; };
+const fmt = (dt, o) => dt.toLocaleDateString('en-IN', o);
+const dayLabel = d => d === 0 ? 'Today' : d === 1 ? 'Yesterday' : fmt(dayDate(d), {weekday:'short'});
+const longDate = d => fmt(dayDate(d), {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+const hh = h => `${((h + 11) % 12) + 1}:00 ${h < 12 ? 'AM' : 'PM'}`;
+const isLive = () => { const n = new Date(), h = n.getHours() + n.getMinutes() / 60; return h >= HOURS.from && h < HOURS.to; };
+
+/* ---------- home ---------- */
+const st = $('#stages');
+st.innerHTML = `<div class="bar" style="width:${CURRENT / (STAGES.length - 1) * 80}%"></div>` + STAGES.map((s, i) =>
+  `<div class="st ${i < CURRENT ? 'done' : i === CURRENT ? 'now' : ''}"><div class="dot">${i < CURRENT ? ico('check') : i + 1}</div><b>${s.n}</b><span>${s.s}</span></div>`).join('');
+
+function renderHome(){
+  const live = isLive(), t = DAYS[0], lastI = INSP.filter(x => x.done).sort((a, b) => a.d - b.d)[0];
+  $('#homeLive').innerHTML = live ? '<span class="pill-s live">Live</span>' : '<span class="pill-s off">Offline</span>';
+  $('#homeHours').textContent = `Viewing hours ${hh(HOURS.from)} – ${hh(HOURS.to)}`;
+  const F = [
+    ['live','cctv','01','Live CCTV', live ? 'Camera is live now' : 'Outside viewing hours', `${CAMS.length} site cameras`],
+    ['photos','camera','02','Daily photos', `${t.photos.length} new photos today`, t.photos[0][1]],
+    ['reports','report','03','Daily report', `Report No. ${t.no} shared`, `Stage progress ${t.pct}%`],
+    ['inspections','shield','04','Quality inspection', lastI.n, `Completed ${fmt(dayDate(lastI.d), {day:'numeric', month:'short'})}`]
+  ];
+  $('#feats').innerHTML = F.map(f => `<button class="feat" data-go="${f[0]}"><span class="ic">${ico(f[1])}<em>${f[2]}</em></span><span class="t">${f[3]}</span><span class="v">${f[4]}</span><span class="s">${f[5]}</span><span class="go">View ${ico('arrow')}</span></button>`).join('');
+}
+
+/* ---------- live ---------- */
+let cam = 0;
+function renderCams(){
+  $('#camlist').innerHTML = CAMS.map((c, i) => `<button class="cam" data-cam="${i}" aria-pressed="${i === cam}"><img src="${c.img}" alt=""><div><b>${c.id}</b><span>${c.name}</span></div></button>`).join('');
+  $('#feed').src = CAMS[cam].img;
+  $('#camName').textContent = `${CAMS[cam].id} · ${CAMS[cam].name.toUpperCase()}`;
+}
+function tick(){
+  const live = isLive(), n = new Date();
+  $('#frame').classList.toggle('is-off', !live);
+  $('#offMsg').hidden = live;
+  $('#liveBadge').innerHTML = live ? '<span class="pill-s live">Live</span>' : '<span class="pill-s off">Offline</span>';
+  $('#stamp').textContent = fmt(n, {day:'2-digit', month:'short', year:'numeric'}) + ' · ' + n.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  $('#hoursTxt').textContent = `${hh(HOURS.from)} – ${hh(HOURS.to)}, daily`;
+  $('#statusTxt').textContent = live ? 'Live now' : 'Offline until ' + hh(HOURS.from);
+  $('#offNext').textContent = `Live view is available ${hh(HOURS.from)} – ${hh(HOURS.to)}, as mutually agreed.`;
+}
+$('#camlist').addEventListener('click', e => { const b = e.target.closest('[data-cam]'); if (!b) return; cam = +b.dataset.cam; renderCams(); });
+$('#fs').addEventListener('click', () => { const f = $('#frame'); try { (document.fullscreenElement ? document.exitFullscreen() : f.requestFullscreen()).catch(() => {}); } catch (e) {} });
+
+/* ---------- day chips ---------- */
+function chips(el, sel){
+  el.innerHTML = DAYS.map(x => `<button class="chip" data-day="${x.d}" aria-pressed="${x.d === sel}"><span>${dayLabel(x.d)}</span><b>${fmt(dayDate(x.d), {day:'2-digit'})}</b><span>${fmt(dayDate(x.d), {month:'short'})}</span></button>`).join('');
+}
+
+/* ---------- photos ---------- */
+let pDay = 0, lbList = [], lbIdx = 0;
+function renderPhotos(){
+  chips($('#photoDays'), pDay);
+  const day = DAYS.find(x => x.d === pDay);
+  $('#photoTag').textContent = 'PHOTOS · ' + fmt(dayDate(pDay), {day:'numeric', month:'short', year:'numeric'}).toUpperCase();
+  $('#photoCnt').textContent = `${day.photos.length} photographs from site`;
+  lbList = day.photos;
+  $('#gal').innerHTML = day.photos.map((p, i) => `<button class="photo" data-lb="${i}"><img src="images/${p[0]}.jpg" alt="${p[1]}" loading="lazy"><div class="cap">${p[1]}<span>${p[2]}</span></div></button>`).join('');
+}
+$('#photoDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; pDay = +b.dataset.day; renderPhotos(); });
+$('#gal').addEventListener('click', e => { const b = e.target.closest('[data-lb]'); if (!b) return; openLb(+b.dataset.lb); });
+function openLb(i){
+  lbIdx = (i + lbList.length) % lbList.length; const p = lbList[lbIdx];
+  $('#lbImg').src = `images/${p[0]}.jpg`; $('#lbImg').alt = p[1];
+  $('#lbCap').textContent = p[1]; $('#lbSub').textContent = `${longDate(pDay)} · ${p[2]} · ${lbIdx + 1} of ${lbList.length}`;
+  $('#lb').hidden = false; $('#lbX').focus();
+}
+const closeLb = () => { $('#lb').hidden = true; };
+$('#lbX').addEventListener('click', closeLb);
+$('#lbP').addEventListener('click', () => openLb(lbIdx - 1));
+$('#lbN').addEventListener('click', () => openLb(lbIdx + 1));
+$('#lb').addEventListener('click', e => { if (e.target.id === 'lb') closeLb(); });
+document.addEventListener('keydown', e => { if ($('#lb').hidden) return; if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowLeft') openLb(lbIdx - 1); if (e.key === 'ArrowRight') openLb(lbIdx + 1); });
+
+/* ---------- reports ---------- */
+let rDay = 0;
+function renderReport(){
+  chips($('#reportDays'), rDay);
+  const r = DAYS.find(x => x.d === rDay), tot = r.men.reduce((a, m) => a + m[1], 0);
+  $('#doc').innerHTML = `
+    <div class="dh"><div><i>DAILY PROGRESS REPORT · No. ${r.no}</i><b>${longDate(rDay)}</b></div>
+      <div class="m">Stage: ${STAGES[CURRENT].n}<br>Shared by the Opalzora site team</div></div>
+    <div class="db">
+      <div class="sec"><div class="tag full">Work completed during the day</div>
+        ${r.work.map(w => `<div class="ck"><span class="c">${ico('check')}</span>${w}</div>`).join('')}</div>
+      <div class="sec"><div class="tag full">Manpower deployed</div>
+        <div class="men">${r.men.map(m => `<div class="card"><b>${m[1]}</b><span>${m[0]}</span></div>`).join('')}<div class="card tot"><b>${tot}</b><span>Total on site</span></div></div></div>
+      <div class="sec"><div class="tag full">Materials received</div>
+        <table class="mat"><thead><tr><th>Material</th><th>Quantity</th></tr></thead><tbody>${r.mat.map(m => `<tr><td>${m[0]}</td><td>${m[1]}</td></tr>`).join('')}</tbody></table></div>
+      <div class="sec"><div class="tag full">Construction activities &amp; site progress</div>
+        <p style="font-size:14px">${r.act}</p>
+        <div class="prog"><div class="row">${STAGES[CURRENT].n}<span>${r.pct}%</span></div><div class="pb"><i style="width:${r.pct}%"></i></div></div></div>
+      <div class="sec wide"><div class="tag full">Planned activities for the next day</div>
+        ${r.next.map(w => `<div class="ck"><span class="c next">${ico('arrow')}</span>${w}</div>`).join('')}</div>
+    </div>`;
+}
+$('#reportDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; rDay = +b.dataset.day; renderReport(); });
+
+/* ---------- inspections ---------- */
+let openI = 3;
+function renderInsp(){
+  const done = INSP.filter(x => x.done).length;
+  $('#sum').innerHTML = [['shield', done, 'Completed'], ['clock', INSP.length - done, 'Upcoming'], ['cal', INSP.length, 'Major stages']]
+    .map(s => `<div class="card"><span class="ic">${ico(s[0])}</span><div><b>${s[1]}</b><span>${s[2]}</span></div></div>`).join('');
+  $('#acc').innerHTML = INSP.map((x, i) => `
+    <div class="acc-i ${i === openI ? 'open' : ''}">
+      <button class="acc-h" data-acc="${i}" aria-expanded="${i === openI}" ${x.done ? '' : 'disabled'}>
+        <span class="ic ${x.done ? 'done' : 'up'}">${ico(x.done ? 'check' : 'clock')}</span>
+        <span class="nm"><b>${x.n}</b><span>${x.done ? `Inspected on ${fmt(dayDate(x.d), {day:'numeric', month:'short', year:'numeric'})} · ${x.by}` : x.when}</span></span>
+        <span class="pill-s ${x.done ? 'ok' : 'up'}">${x.done ? 'Completed' : 'Upcoming'}</span>
+        ${x.done ? `<span class="chev">${ico('right')}</span>` : ''}
+      </button>
+      ${x.done && i === openI ? `<div class="acc-b">
+        <div>${x.pts.map(p => `<div class="ck"><span class="c">${ico('check')}</span>${p}</div>`).join('')}</div>
+        <div class="ph2">${x.img.map((m, k) => `<div class="photo"><img src="images/${m[0]}.jpg" alt="${m[1]}" loading="lazy"><div class="cap">${m[1]}</div></div>`).join('')}</div>
+        <div class="rm"><b>Remarks:</b> ${x.rm}</div></div>` : ''}
+    </div>`).join('');
+}
+$('#acc').addEventListener('click', e => { const b = e.target.closest('[data-acc]'); if (!b) return; const i = +b.dataset.acc; openI = openI === i ? -1 : i; renderInsp(); });
+
+/* ---------- router ---------- */
+const VIEWS = ['home', 'live', 'photos', 'reports', 'inspections'];
+function show(v, push){
+  if (!VIEWS.includes(v)) v = 'home';
+  document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== v; });
+  document.querySelectorAll('.nav [data-go]').forEach(b => b.setAttribute('aria-current', b.dataset.go === v ? 'page' : 'false'));
+  if (push && location.hash !== '#' + v) history.pushState(null, '', '#' + v);
+  window.scrollTo(0, 0);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; e.preventDefault(); show(b.dataset.go, true); });
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+window.addEventListener('popstate', () => show(location.hash.slice(1) || 'home'));
+
+renderHome(); renderCams(); tick(); renderPhotos(); renderReport(); renderInsp();
+setInterval(tick, 1000);
+setInterval(renderHome, 60000);
+show(location.hash.slice(1) || 'home');
+}
+</script>
+</body>
+</html>

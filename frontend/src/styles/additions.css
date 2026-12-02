@@ -1,0 +1,128 @@
+/* ==========================================================================
+   Phase 2 additions — new states and screens built from the approved tokens
+   (opalzora.css is left untouched; everything here reuses its variables).
+   ========================================================================== */
+
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* demo-mode banner: only rendered in `--mode demo` builds */
+.demo-bar{background:var(--gold-bg);border-bottom:1.5px solid var(--gold-bd);color:#5c3d00;font-size:12px;font-weight:700;letter-spacing:.6px;text-align:center;padding:7px 16px;padding-top:max(7px,env(safe-area-inset-top,0px))}
+.demo-bar b{letter-spacing:1.4px}
+
+/* header account controls */
+.top .r{display:flex;align-items:center;gap:14px}
+.top .r .txt{text-align:right}
+.acct{position:relative}
+.acct > button{width:40px;height:40px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center;font-size:18px}
+.acct > button:focus-visible,.acct-menu button:focus-visible,.acct-menu a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.acct-menu{position:absolute;right:0;top:48px;z-index:50;min-width:240px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 14px 34px rgba(11,45,91,.18);overflow:hidden;text-align:left}
+.acct-menu .who{padding:14px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.acct-menu .who b{display:block;font-size:14px}
+.acct-menu .who span{display:block;font-size:12px;color:var(--gray);margin-top:2px;overflow-wrap:anywhere}
+.acct-menu button,.acct-menu a{display:flex;align-items:center;gap:10px;width:100%;padding:12px 16px;font-size:14px;font-weight:700;color:var(--navy);text-decoration:none;min-height:44px}
+.acct-menu button:hover,.acct-menu a:hover{background:#f4f6f9}
+
+/* project switcher (only when a customer has more than one project) */
+.projbar{background:var(--card);border-bottom:1px solid var(--line)}
+.projbar .wrap{display:flex;align-items:center;gap:12px;padding-block:10px;flex-wrap:wrap}
+.projbar label{font-size:11px;font-weight:700;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase}
+.projbar select{font:inherit;font-size:16px;font-weight:700;color:var(--navy);background:#fff;border:1.5px solid var(--line);border-radius:6px;height:40px;padding:0 10px;max-width:100%}
+
+/* loading / empty / error states */
+.state{background:var(--card);border-radius:8px;padding:28px 22px;margin-top:22px;display:flex;gap:16px;align-items:flex-start}
+.state .ic{width:44px;height:44px;font-size:20px}
+.state .ic.muted{background:#c6ccd4}
+.state b{display:block;font-size:17px;color:var(--navy)}
+.state p{color:var(--gray);margin-top:4px;max-width:60ch}
+.state .btn{margin-top:14px}
+.state.err .ic{background:#9b2c2c}
+.loading{display:flex;align-items:center;gap:12px;color:var(--gray);font-size:14px;padding:40px 0}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid #dfe5ee;border-top-color:var(--blue);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+.page-loading{min-height:60vh;display:grid;place-items:center}
+
+/* status pills added for honest camera and inspection states */
+.pill-s.test{background:var(--gold);color:#fff}
+.pill-s.test::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff}
+.pill-s.ready{background:#e7f2dc;color:var(--green-d)}
+.pill-s.prog{background:var(--gold-bg);color:var(--gold-2)}
+
+/* text chips (stage filter) reuse .chip */
+.chip.chip-t{min-width:0;padding:9px 14px}
+.chip.chip-t b{font-size:13px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+.chips + .chips{margin-top:10px}
+.filter-label{font-size:11px;font-weight:700;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase;margin:16px 0 8px}
+
+/* checklist item not yet done */
+.ck .c.pending{background:#fff;border:2px solid #c6ccd4;color:transparent}
+
+/* stage tracker: generalised for any number of stages (approved layout assumed 5) */
+.stages{--edge:10%}
+.stages::before{left:var(--edge);right:var(--edge)}
+.stages .bar{left:var(--edge)}
+
+/* home camera card */
+.livecard .ph{width:100%;aspect-ratio:4/3;background:linear-gradient(160deg,#123b72,#05142d);display:grid;place-items:center;color:rgba(255,255,255,.35);font-size:64px}
+.home-progress .prog{margin-top:0}
+.home-progress .prog .row{font-size:14px}
+.home-progress .prog .pb{height:12px}
+
+/* live frame: real <video> instead of a still image */
+.frame video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05090f}
+.frame .off .btn{margin-top:14px}
+.frame .off .ic{margin:0 auto 10px}
+.cam .thumb{width:84px;aspect-ratio:4/3;border-radius:5px;background:linear-gradient(160deg,#123b72,#05142d);color:rgba(255,255,255,.75);display:grid;place-items:center;font-size:22px;flex:none}
+.cam .pill-s{margin-top:6px}
+
+/* inspections: in-progress icon */
+.acc-h .ic.prog{background:var(--gold)}
+.acc-b .ph2 .photo{cursor:zoom-in}
+
+/* report attachments */
+.attach{display:grid;gap:8px}
+.attach a{display:flex;align-items:center;gap:10px;color:var(--navy);font-weight:700;text-decoration:none;background:var(--card);border-radius:6px;padding:10px 14px;min-height:44px}
+.attach a:hover{text-decoration:underline}
+.remarks{font-size:14px;color:var(--ink);background:var(--card);border-radius:6px;padding:12px 14px}
+
+/* sign-in and password screens */
+.auth{padding-block:34px 60px}
+.auth-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:48px;align-items:center}
+.auth .lead{margin-top:18px}
+.form{background:var(--card);border-radius:8px;padding:24px 22px}
+.form .tag{margin-bottom:18px}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:12px;font-weight:700;letter-spacing:1.2px;color:var(--navy);text-transform:uppercase;margin-bottom:6px}
+.field .in{position:relative}
+.field input{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1.5px solid #d9d2c5;border-radius:6px;height:48px;padding:0 14px}
+.field input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(23,103,185,.18)}
+.field input[aria-invalid=true]{border-color:#c0392b}
+.field .show{position:absolute;right:4px;top:4px;height:40px;padding:0 12px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--blue);text-transform:uppercase;border-radius:4px}
+.field .show:focus-visible{outline:3px solid var(--gold)}
+.field .err{display:block;color:#b03a2e;font-size:13px;margin-top:5px}
+.form .btn{width:100%;justify-content:center;height:48px}
+.form .btn[disabled]{opacity:.65;cursor:progress}
+.alert{border-radius:6px;padding:12px 14px;font-size:14px;margin-bottom:16px;display:flex;gap:10px;align-items:flex-start}
+.alert.bad{background:#fdecea;color:#8e2a20;border:1px solid #f3c2bc}
+.alert.good{background:#e7f2dc;color:#355f14;border:1px solid #c7e0ad}
+.alert svg{font-size:18px;margin-top:1px}
+.help{font-size:13px;color:var(--gray);margin-top:16px;line-height:1.5}
+.help b{color:var(--navy)}
+.pwrules{margin:4px 0 18px}
+.pwrules .ck{font-size:13px}
+.pwrules .ck + .ck{margin-top:6px}
+.demo-hint{margin-top:16px;background:var(--gold-bg);border:1.5px solid var(--gold-bd);border-radius:6px;padding:12px 14px;font-size:13px;color:#5c3d00;line-height:1.55}
+.demo-hint code{font-family:inherit;font-weight:900}
+.backlink{display:inline-flex;align-items:center;gap:6px;margin-top:16px;font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--navy);text-decoration:none;min-height:44px}
+.backlink svg{transform:rotate(180deg)}
+
+@media (max-width:860px){
+  .auth-grid{grid-template-columns:minmax(0,1fr);gap:26px}
+  .cam .thumb{width:100%}
+}
+@media (max-width:760px){
+  .top .r .txt{display:none}
+  .acct-menu{right:-4px}
+  .auth{padding-block:20px 40px}
+  .auth .gold{display:none}
+}

@@ -1,0 +1,77 @@
+# Opalzora Live View backend. Every secret comes from the environment (see backend/.env.example).
+# Nothing here is a real credential; missing required values stop the app at start-up.
+
+spring:
+  application:
+    name: opalzora-live-view
+  main:
+    banner-mode: off
+  datasource:
+    url: ${LIVEVIEW_DB_URL}
+    username: ${LIVEVIEW_DB_USER:liveview_app}
+    password: ${LIVEVIEW_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${LIVEVIEW_DB_POOL_SIZE:5}
+      connection-timeout: 10000
+      pool-name: liveview
+  sql:
+    init:
+      mode: never   # the app never creates or changes database objects; migrations are reviewed and applied separately
+  web:
+    error:          # fallback /error responses never include details (API errors use the JSON envelope)
+      include-message: never
+      include-stacktrace: never
+      include-binding-errors: never
+      include-exception: false
+      whitelabel:
+        enabled: false
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: native   # trust X-Forwarded-* only from the reverse proxy in front of the app
+  servlet:
+    session:
+      tracking-modes: cookie
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+liveview:
+  supabase:
+    url: ${SUPABASE_URL}
+    publishable-key: ${SUPABASE_PUBLISHABLE_KEY}
+    secret-key: ${SUPABASE_SECRET_KEY}
+    jwt-verification: ${SUPABASE_JWT_VERIFICATION:JWKS}
+    legacy-jwt-secret: ${SUPABASE_LEGACY_JWT_SECRET:}
+    timeout: 10s
+  cookies:
+    secure: true
+    refresh-max-age: ${LIVEVIEW_SESSION_MAX_AGE:7d}
+  cors:
+    allowed-origins: ${LIVEVIEW_CORS_ALLOWED_ORIGINS:}
+  rate-limits:
+    login-per-ip: 30
+    login-per-email: 8            # per account, from one address
+    login-per-email-global: 40    # per account, from all addresses together
+    login-window: 15m
+    refresh-per-ip: 120
+    refresh-window: 15m
+    password-change-per-user: 5
+    password-change-window: 15m
+  contact:
+    phone: "93630 55707"
+    address: "2nd floor, KN Nest, Lalgudi Road, No.1 Tollgate, Tiruchirappalli 621216"
+
+logging:
+  pattern:
+    level: "%5p [%X{requestId:-}]"
+  level:
+    root: INFO
