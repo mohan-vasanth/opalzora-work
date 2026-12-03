@@ -2,14 +2,22 @@ import { createContext, useContext } from 'react';
 import { ApiError, KNOWN_CODES, prepareUpload, request, statusToCode } from '../api/httpApi';
 import type { ApiErrorCode } from '../api/errors';
 import type {
+  AdminCamera,
   AdminProject,
   AuditRow,
+  CameraGateway,
+  CameraInput,
+  CameraQuery,
+  CameraSettings,
+  CameraSite,
+  CameraTestResult,
   ChecklistInput,
   ChecklistItem,
   Customer,
   CustomerQuery,
   CustomerWithPassword,
   DashboardSummary,
+  GatewayInput,
   Inspection,
   InspectionInput,
   InspectionStage,
@@ -22,7 +30,10 @@ import type {
   Report,
   ReportInput,
   ReportListItem,
+  SiteInput,
+  SourceResult,
   Stage,
+  StreamKind,
   UploadResponse,
 } from './types';
 
@@ -66,11 +77,29 @@ export interface AdminApi {
 
   listAudit(q: { projectId?: string; limit?: number }): Promise<AuditRow[]>;
   getDashboardSummary(): Promise<DashboardSummary>;
+
+  // CCTV management. A stream address goes in through setCameraSource and is never read back.
+  getCameraSettings(): Promise<CameraSettings>;
+  listCameras(q: CameraQuery): Promise<Paged<AdminCamera>>;
+  createCamera(projectId: string, input: CameraInput): Promise<AdminCamera>;
+  updateCamera(id: string, input: CameraInput): Promise<AdminCamera>;
+  setCameraActive(id: string, active: boolean): Promise<AdminCamera>;
+  moveCamera(id: string, projectId: string): Promise<AdminCamera>;
+  setCameraSource(id: string, kind: StreamKind, rtspUrl: string): Promise<SourceResult>;
+  removeCameraSource(id: string, kind: StreamKind): Promise<SourceResult>;
+  testCamera(id: string): Promise<CameraTestResult>;
+  listCameraSites(): Promise<CameraSite[]>;
+  createCameraSite(input: SiteInput): Promise<CameraSite>;
+  updateCameraSite(id: string, input: SiteInput): Promise<CameraSite>;
+  listCameraGateways(siteId?: string): Promise<CameraGateway[]>;
+  registerCameraGateway(siteId: string, input: GatewayInput): Promise<CameraGateway>;
+  updateCameraGateway(id: string, input: GatewayInput): Promise<CameraGateway>;
+  revokeCameraGateway(id: string): Promise<CameraGateway>;
 }
 
 const e = encodeURIComponent;
 
-function qs(params: Record<string, string | number | undefined>): string {
+function qs(params: Record<string, string | number | boolean | undefined>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') sp.set(k, String(v));
   const s = sp.toString();
@@ -172,6 +201,23 @@ export const httpAdminApi: AdminApi = {
 
   listAudit: (q) => request('GET', `/admin/audit-logs${qs({ projectId: q.projectId, limit: q.limit })}`),
   getDashboardSummary: () => request('GET', '/admin/dashboard/summary'),
+
+  getCameraSettings: () => request('GET', '/admin/camera-settings'),
+  listCameras: (q) => request('GET', `/admin/cameras${qs({ projectId: q.projectId, siteId: q.siteId, active: q.active, q: q.q, page: q.page, size: q.size })}`),
+  createCamera: (projectId, input) => request('POST', `/admin/projects/${e(projectId)}/cameras`, input),
+  updateCamera: (id, input) => request('PUT', `/admin/cameras/${e(id)}`, input),
+  setCameraActive: (id, active) => request('PATCH', `/admin/cameras/${e(id)}/status`, { active }),
+  moveCamera: (id, projectId) => request('PUT', `/admin/cameras/${e(id)}/project`, { projectId }),
+  setCameraSource: (id, kind, rtspUrl) => request('PUT', `/admin/cameras/${e(id)}/credentials/${e(kind)}`, { rtspUrl }),
+  removeCameraSource: (id, kind) => request('DELETE', `/admin/cameras/${e(id)}/credentials/${e(kind)}`),
+  testCamera: (id) => request('POST', `/admin/cameras/${e(id)}/test`),
+  listCameraSites: () => request('GET', '/admin/camera-sites'),
+  createCameraSite: (input) => request('POST', '/admin/camera-sites', input),
+  updateCameraSite: (id, input) => request('PUT', `/admin/camera-sites/${e(id)}`, input),
+  listCameraGateways: (siteId) => request('GET', `/admin/camera-gateways${qs({ siteId })}`),
+  registerCameraGateway: (siteId, input) => request('POST', `/admin/camera-sites/${e(siteId)}/gateways`, input),
+  updateCameraGateway: (id, input) => request('PUT', `/admin/camera-gateways/${e(id)}`, input),
+  revokeCameraGateway: (id) => request('POST', `/admin/camera-gateways/${e(id)}/revoke`),
 };
 
 const AdminApiContext = createContext<AdminApi>(httpAdminApi);

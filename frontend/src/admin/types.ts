@@ -145,3 +145,130 @@ export interface ProjectQuery extends CustomerQuery {
   customerId?: string;
   status?: ProjectStatus;
 }
+
+// ------------------------------------------------------------------ CCTV (admin cameras, sites, gateways)
+// Mirrors backend/.../camera/admin/AdminCameraDtos.java. No type here can carry a stream address: credentials are
+// write-only, and the API only reports whether one is stored.
+
+export type CameraConnection = 'BROADBAND' | '4G' | '5G' | 'UNKNOWN';
+export type CameraCodec = 'H264' | 'H265' | 'UNKNOWN';
+export type StreamKind = 'SUB' | 'MAIN';
+export type GatewayStatus = 'PENDING' | 'ONLINE' | 'OFFLINE' | 'REVOKED';
+export type SetupGap = 'GATEWAY' | 'SUB_SOURCE' | 'MAIN_SOURCE';
+export const CONNECTION_TYPES: CameraConnection[] = ['BROADBAND', '4G', '5G', 'UNKNOWN'];
+export const CODECS: CameraCodec[] = ['H264', 'H265', 'UNKNOWN'];
+
+export interface CameraSettings {
+  streamingEnabled: boolean;
+  credentialStorageConfigured: boolean;
+}
+
+export interface CameraSite {
+  id: string;
+  name: string;
+  location: string | null;
+  connectionType: CameraConnection;
+  active: boolean;
+  gatewayCount: number;
+  cameraCount: number;
+  createdAt: string;
+}
+
+export interface SiteInput {
+  name: string;
+  location: string | null;
+  connectionType: CameraConnection;
+  active: boolean;
+}
+
+export interface CameraGateway {
+  id: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  tunnelIp: string;
+  wgPublicKey: string | null;
+  status: GatewayStatus;
+  lastSeenAt: string | null;
+  agentVersion: string | null;
+  cameraCount: number;
+  createdAt: string;
+}
+
+export interface GatewayInput {
+  name: string;
+  tunnelIp: string;
+  wgPublicKey: string | null;
+}
+
+/** Whether a stream is stored for the camera: presence, key version and time only. */
+export interface SourceInfo {
+  configured: boolean;
+  keyVersion: number | null;
+  updatedAt: string | null;
+}
+
+export interface CameraSetup {
+  complete: boolean;
+  missing: SetupGap[];
+}
+
+export interface AdminCamera {
+  id: string;
+  projectId: string;
+  projectName: string;
+  customerName: string;
+  name: string;
+  identifier: string;
+  position: number;
+  active: boolean;
+  testSource: boolean;
+  site: { id: string; name: string } | null;
+  gateway: { id: string; name: string; status: GatewayStatus } | null;
+  brand: string | null;
+  model: string | null;
+  codec: CameraCodec;
+  mainEnabled: boolean;
+  subSource: SourceInfo;
+  mainSource: SourceInfo;
+  setup: CameraSetup;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CameraInput {
+  name: string;
+  identifier: string;
+  position?: number | null;
+  siteId: string | null;
+  gatewayId: string | null;
+  brand: string | null;
+  model: string | null;
+  codec: CameraCodec;
+  mainEnabled: boolean;
+  testSource: boolean;
+}
+
+export interface CameraQuery {
+  projectId?: string;
+  siteId?: string;
+  active?: boolean;
+  q?: string;
+  page?: number;
+  size?: number;
+}
+
+/** What the server says after storing or removing a stream address. The address itself is never returned. */
+export interface SourceResult {
+  kind: StreamKind;
+  configured: boolean;
+  keyVersion: number | null;
+  updatedAt: string | null;
+}
+
+export interface CameraTestResult {
+  mode: 'CONFIGURATION_ONLY';
+  ready: boolean;
+  checks: { name: string; ok: boolean; message: string }[];
+  liveTest: 'NOT_AVAILABLE_YET';
+}

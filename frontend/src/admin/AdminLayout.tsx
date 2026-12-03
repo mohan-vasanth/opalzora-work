@@ -21,6 +21,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/admin', label: 'Dashboard', icon: 'home', end: true },
   { to: '/admin/customers', label: 'Customers', icon: 'users' },
   { to: '/admin/projects', label: 'Projects', icon: 'building' },
+  { to: '/admin/cameras', label: 'Cameras', icon: 'cctv' },
   { to: '/admin/photos', label: 'Photos', icon: 'camera' },
   { to: '/admin/reports', label: 'Reports', icon: 'report' },
   { to: '/admin/inspections', label: 'Inspections', icon: 'shield' },

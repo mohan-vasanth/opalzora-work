@@ -36,6 +36,9 @@ public final class TestLiveViewApplication {
         System.setProperty("liveview.supabase.publishable-key", FakeSupabaseAuth.PUBLISHABLE_KEY);
         System.setProperty("liveview.supabase.secret-key", FakeSupabaseAuth.SECRET_KEY);
         System.setProperty("liveview.supabase.jwt-verification", "JWKS");
+        // a fixed, obviously fake camera key (bytes 0..31) so the admin camera screens can store credentials locally.
+        // Streaming itself stays off (liveview.streaming.enabled defaults to false). Never a real key.
+        System.setProperty("liveview.streaming.camera-keys.1", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
         // generous limits so repeated end-to-end runs do not trip the sign-in rate limiter
         System.setProperty("liveview.rate-limits.login-per-email", "500");
         System.setProperty("liveview.rate-limits.login-per-email-global", "1000");

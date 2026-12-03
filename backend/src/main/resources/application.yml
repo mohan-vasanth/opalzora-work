@@ -61,6 +61,11 @@ liveview:
     refresh-max-age: ${LIVEVIEW_SESSION_MAX_AGE:7d}
   cors:
     allowed-origins: ${LIVEVIEW_CORS_ALLOWED_ORIGINS:}
+  streaming:                      # CCTV module: off unless enabled; see backend/.env.example
+    enabled: ${LIVEVIEW_STREAMING_ENABLED:false}
+    active-key-version: ${LIVEVIEW_CAMERA_KEY_ACTIVE_VERSION:1}
+    camera-keys:                  # AES-256 keys (base64 of 32 random bytes). Add "2: ${LIVEVIEW_CAMERA_KEY_V2:}" to rotate.
+      1: ${LIVEVIEW_CAMERA_KEY_V1:}
   rate-limits:
     login-per-ip: 30
     login-per-email: 8            # per account, from one address

@@ -77,7 +77,7 @@ describe('access to the admin area', () => {
   it('navigation lists every admin section', async () => {
     renderAdminAt('/admin', userOf('ADMIN'), makeAdminApi());
     const nav = await screen.findByRole('navigation', { name: 'Admin sections' });
-    for (const label of ['Dashboard', 'Customers', 'Projects', 'Photos', 'Reports', 'Inspections']) expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    for (const label of ['Dashboard', 'Customers', 'Projects', 'Cameras', 'Photos', 'Reports', 'Inspections']) expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Account \/ password/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sign out/ })).toBeInTheDocument();
   });
@@ -131,7 +131,7 @@ describe('customer management', () => {
     expect(await screen.findByText('Arun Kumar')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Search by name or email'), 'meena');
     await waitFor(() => expect(screen.queryByText('Arun Kumar')).not.toBeInTheDocument());
-    expect(screen.getByText('Meena S')).toBeInTheDocument();
+    expect(await screen.findByText('Meena S')).toBeInTheDocument(); // the list may still be reloading when the old row disappears
   });
 
   it('asks for confirmation before deactivating, and does nothing if cancelled', async () => {

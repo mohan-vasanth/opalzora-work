@@ -23,6 +23,9 @@ public abstract class IntegrationTestBase {
     protected static final String PASSWORD = FakeSupabaseAuth.DEFAULT_PASSWORD;
     protected static final String ALLOWED_ORIGIN = "https://app.allowed.test";
 
+    /** base64 of the bytes 0..31: a fixed test-only AES-256 key, never used outside the test run. */
+    protected static final String TEST_CAMERA_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
     protected static final String PROJECT_A1 = "10000000-0000-4000-8000-00000000000a";
     protected static final String PROJECT_A2 = "10000000-0000-4000-8000-00000000000b";
     protected static final String PROJECT_B1 = "10000000-0000-4000-8000-00000000000c";
@@ -47,6 +50,8 @@ public abstract class IntegrationTestBase {
         r.add("liveview.cors.allowed-origins", () -> ALLOWED_ORIGIN);
         r.add("liveview.rate-limits.login-per-email", () -> "5");
         r.add("liveview.rate-limits.login-per-email-global", () -> "8");
+        // A throwaway, obviously fake camera key (bytes 0..31) so the admin camera tests can seal credentials. Not a secret.
+        r.add("liveview.streaming.camera-keys.1", () -> TEST_CAMERA_KEY);
     }
 
     @LocalServerPort

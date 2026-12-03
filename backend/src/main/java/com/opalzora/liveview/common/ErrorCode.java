@@ -16,6 +16,10 @@ public enum ErrorCode {
     PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "The upload is too large."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts. Please wait and try again."),
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable. Please try again shortly."),
+    /** Live camera access outside the project's agreed viewing hours (the frontend already maps this code). */
+    OUTSIDE_VIEWING_HOURS(HttpStatus.FORBIDDEN, "Live view is available only during the agreed viewing hours."),
+    /** The camera, its gateway or its stream cannot be reached right now (the frontend already maps this code). */
+    CAMERA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "This camera is not available right now."),
     SERVER(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");
 
     private final HttpStatus status;

@@ -17,6 +17,8 @@
 | `migrations/20261202120000_liveview_schema.sql` | Creates the `liveview` schema with 16 tables, constraints, indexes and triggers (append-only audit log, `updated_at`). Touches nothing outside `liveview`. |
 | `migrations/20261202120100_liveview_security.sql` | Revokes everything in `liveview` from `public`, `anon` and `authenticated`. Grants least privilege to `liveview_app` (no UPDATE/DELETE on the audit log). Enables RLS on every table with a backend-only policy. Creates three **private** storage buckets. |
 
+**Migration 3 (CCTV):** `migrations/20261203120000_liveview_cctv.sql` adds the multi-site CCTV tables (sites, gateways, camera health and status history, stream sessions), links cameras to a site and gateway, and allows two stored sources per camera (SUB and MAIN). It is **not applied to Supabase** and needs migrations 1 and 2 applied first. The local test database applies it; `CctvMigrationTest` validates it on a separate throwaway database.
+
 **Changes compared with the Phase 1 proposal (§7.2):**
 - `profiles.email` is plain text with a lower-case check and a unique index (no `citext` extension needed).
 - New `profiles.tokens_valid_after` and `profiles.tokens_valid_session_id`: after a password change, older tokens stop working immediately.

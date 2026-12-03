@@ -22,7 +22,7 @@ test('every admin screen fits a phone, with a slide-in menu', async ({ page }) =
   await noHorizontalOverflow(page, 'dashboard');
   await page.screenshot({ path: shot('dashboard'), fullPage: true });
 
-  for (const [label, heading] of [['Customers', 'Customers'], ['Projects', 'Projects'], ['Photos', 'Photos'], ['Reports', 'Reports'], ['Inspections', 'Inspections']] as const) {
+  for (const [label, heading] of [['Customers', 'Customers'], ['Projects', 'Projects'], ['Cameras', 'Cameras'], ['Photos', 'Photos'], ['Reports', 'Reports'], ['Inspections', 'Inspections']] as const) {
     await page.getByRole('button', { name: 'Open menu' }).click();
     await expect(page.getByRole('navigation', { name: 'Admin sections' })).toBeVisible();
     await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: label }).click();

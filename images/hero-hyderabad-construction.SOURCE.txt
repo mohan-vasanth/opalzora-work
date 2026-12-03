@@ -1,0 +1,21 @@
+Cover hero photograph used in opalzora-live-view-brochure.html (.hero .bg)
+
+Title:         Under Construction Brown Brick Building
+Description:   Workers engaged in construction on a brick building in Hyderabad, India.
+Location:      Hyderabad, Telangana, India
+Photographer:  Its Kiran (https://www.pexels.com/@itskiran/)
+Source page:   https://www.pexels.com/photo/under-construction-brown-brick-building-5323962/
+Original file: https://images.pexels.com/photos/5323962/pexels-photo-5323962.jpeg  (3464 x 4330 px, 15 MP, taken 9 Sep 2020)
+Licence:       Pexels licence ("Free") - https://www.pexels.com/license/
+               All photos are free to use; attribution is not required; may be modified;
+               print marketing and advertising are listed use cases.
+               Not allowed: selling unaltered copies, resale on other stock platforms, implying
+               endorsement by people or brands, or using the photo as part of a trademark.
+               Identifiable people must not appear in a bad light. In this photograph the workers
+               are small, distant and not identifiable; no brand or signage is shown.
+Verified:      2026-12-03 - pixel size measured on the downloaded file and matched against the
+               dimensions stated on the Pexels photo page.
+
+This file images/hero-hyderabad-construction.jpg is an unscaled crop of the original
+(x 632-2832, full height; 2200 x 4330 px). No resampling or upscaling was applied.
+Used in the brochure at about 455 ppi (1859 px of width across 3.97 in; 4330 px of height over 9.51 in).

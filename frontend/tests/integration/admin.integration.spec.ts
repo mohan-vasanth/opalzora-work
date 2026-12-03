@@ -66,7 +66,7 @@ test.describe('admin dashboard — access', () => {
     await expect(totals.getByText('Pending inspections').locator('xpath=preceding-sibling::b')).toHaveText('1');
     await expect(totals.getByText('Completed inspections').locator('xpath=preceding-sibling::b')).toHaveText('1');
     await expect(page.getByText('Not available yet')).toHaveCount(0);
-    for (const label of ['Dashboard', 'Customers', 'Projects', 'Photos', 'Reports', 'Inspections']) {
+    for (const label of ['Dashboard', 'Customers', 'Projects', 'Cameras', 'Photos', 'Reports', 'Inspections']) {
       await expect(page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link', { name: label })).toBeVisible();
     }
     await page.screenshot({ path: shot('dashboard'), fullPage: true });
@@ -460,6 +460,132 @@ test.describe('admin dashboard — inspections', () => {
     await expect(list.getByRole('button')).toHaveCount(1);
     await page.getByLabel('Status', { exact: true }).first().selectOption('UPCOMING');
     await expect(list.getByRole('button')).toHaveCount(5);
+  });
+});
+
+test.describe('admin dashboard — cameras', () => {
+  const SITE = `Plot ${RUN}`;
+  const GATEWAY = `Mini PC ${RUN}`;
+  const CAMERA = `Front gate ${RUN}`;
+  const SECOND = `Back yard ${RUN}`;
+  const PASSWORD_PART = `Zq7-Distinct-${RUN}`;
+  const ADDRESS = `rtsp://viewer:${PASSWORD_PART}@192.168.1.64:554/Streaming/Channels/102`;
+
+  async function keptInBrowser(page: Page) {
+    return page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
+  }
+
+  test('register a site and a gateway', async ({ page }) => {
+    await asAdmin(page, '/admin/cameras');
+    await expect(page.getByRole('heading', { name: 'Cameras' })).toBeVisible();
+    await expect(page.getByText('No cameras yet')).toBeVisible();
+    await expect(page.getByText('Live streaming is not switched on yet.')).toBeVisible();
+    await expect(page.getByText('Credential storage is not configured on the server.')).toHaveCount(0);
+
+    await page.getByRole('tab', { name: /Sites/ }).click();
+    await expect(page.getByText('No sites yet')).toBeVisible();
+    await page.getByRole('button', { name: /Add site/ }).click();
+    const siteDialog = page.getByRole('dialog', { name: 'Add site' });
+    await siteDialog.getByLabel('Site name').fill(SITE);
+    await siteDialog.getByLabel('Internet connection').selectOption('4G');
+    await siteDialog.getByRole('button', { name: 'Add site' }).click();
+    await expect(page.getByRole('table', { name: 'Sites' }).getByText(SITE)).toBeVisible();
+
+    await page.getByRole('button', { name: `Add gateway to ${SITE}` }).click();
+    const gw = page.getByRole('dialog', { name: `Add gateway — ${SITE}` });
+    await gw.getByLabel('Gateway name').fill(GATEWAY);
+    await gw.getByLabel('Tunnel address').fill('8.8.8.8');
+    await gw.getByRole('button', { name: 'Add gateway' }).click();
+    // a public address is refused by the server and explained beside the field
+    await expect(gw.getByText(/Use a private address/)).toBeVisible();
+    await gw.getByLabel('Tunnel address').fill('10.8.0.11');
+    await gw.getByRole('button', { name: 'Add gateway' }).click();
+    const row = page.getByRole('table', { name: 'Gateways' }).getByText(GATEWAY).locator('xpath=ancestor::tr');
+    await expect(row.getByText('10.8.0.11')).toBeVisible();
+    await expect(row.getByText('Pending')).toBeVisible();
+    await page.screenshot({ path: shot('cameras-sites'), fullPage: true });
+  });
+
+  test('add a camera, store its stream address securely, then enable it', async ({ page }) => {
+    await asAdmin(page, '/admin/cameras');
+    await page.getByRole('button', { name: /Add camera/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add camera' });
+    await dialog.getByLabel('Project').selectOption({ label: `${PROJECT} — ${MAIN.name}` });
+    await dialog.getByLabel('Camera name').fill(CAMERA);
+    await dialog.getByLabel('Camera identifier').fill('CAM 01');
+    await dialog.getByLabel('Site', { exact: true }).selectOption({ label: SITE });
+    await dialog.getByLabel('Gateway', { exact: true }).selectOption({ label: `${GATEWAY} (10.8.0.11)` });
+    await dialog.getByLabel('Brand (optional)').fill('Hikvision');
+    await dialog.getByRole('button', { name: 'Add camera' }).click();
+
+    // saved disabled, and the stream address dialog opens next
+    const streams = page.getByRole('dialog', { name: `Stream addresses — ${CAMERA}` });
+    await expect(streams).toBeVisible();
+    const input = streams.getByLabel('Sub stream address');
+    await expect(input).toHaveAttribute('type', 'password');
+    await expect(input).toHaveValue('');
+    await input.fill(ADDRESS);
+    await streams.getByRole('button', { name: 'Save address' }).click();
+    await expect(streams.getByText(/Stored \(key v1/)).toBeVisible();
+    await expect(input).toHaveValue('');
+    expect(await page.content()).not.toContain(PASSWORD_PART);
+    expect(await keptInBrowser(page)).not.toContain(PASSWORD_PART);
+    await page.screenshot({ path: shot('cameras-streams') });
+    await streams.getByRole('button', { name: 'Done' }).click();
+
+    const row = page.getByRole('table', { name: 'Cameras' }).getByText(CAMERA).locator('xpath=ancestor::tr');
+    await expect(row.getByText('Ready')).toBeVisible();
+    await expect(row.getByText('Disabled')).toBeVisible();
+    await row.getByRole('button', { name: `Enable ${CAMERA}` }).click();
+    await page.getByRole('dialog', { name: `Enable ${CAMERA}?` }).getByRole('button', { name: 'Enable camera' }).click();
+    await expect(page.getByText(`${CAMERA} enabled.`)).toBeVisible();
+    await expect(row.getByText('Enabled')).toBeVisible();
+
+    // the address is nowhere in what the server returns or what the browser kept, even after a reload
+    await page.reload();
+    expect(await page.content()).not.toContain(PASSWORD_PART);
+    expect(await keptInBrowser(page)).not.toContain(PASSWORD_PART);
+    const bodies = await page.evaluate(async () => {
+      const get = async (u: string) => (await fetch(u, { credentials: 'same-origin' })).text();
+      return (await get('/api/admin/cameras')) + (await get('/api/admin/camera-sites')) + (await get('/api/admin/camera-gateways'));
+    });
+    expect(bodies).not.toContain(PASSWORD_PART);
+    expect(bodies.toLowerCase()).not.toContain('rtsp');
+    await page.screenshot({ path: shot('cameras'), fullPage: true });
+  });
+
+  test('an incomplete camera cannot be enabled, the reason is shown, and disabling needs confirmation', async ({ page }) => {
+    await asAdmin(page, '/admin/cameras');
+    await page.getByRole('button', { name: /Add camera/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add camera' });
+    await dialog.getByLabel('Project').selectOption({ label: `${PROJECT} — ${MAIN.name}` });
+    await dialog.getByLabel('Camera name').fill(SECOND);
+    await dialog.getByLabel('Camera identifier').fill('CAM 01'); // already used in this project
+    await dialog.getByRole('button', { name: 'Add camera' }).click();
+    await expect(dialog.getByText('This project already has a camera with this identifier.')).toBeVisible();
+    await dialog.getByLabel('Camera identifier').fill('CAM 02');
+    await dialog.getByRole('button', { name: 'Add camera' }).click();
+    await page.getByRole('dialog', { name: `Stream addresses — ${SECOND}` }).getByRole('button', { name: 'Done' }).click();
+
+    const second = page.getByRole('table', { name: 'Cameras' }).getByText(SECOND).locator('xpath=ancestor::tr');
+    await expect(second.getByText('Needs gateway, sub stream')).toBeVisible();
+    await second.getByRole('button', { name: `Enable ${SECOND}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Enable camera' }).click();
+    await expect(page.getByText(/not ready to be enabled: it needs a usable gateway of the camera.s site, the sub stream address/)).toBeVisible();
+    await expect(second.getByText('Disabled')).toBeVisible();
+
+    await second.getByRole('button', { name: `Check setup of ${SECOND}` }).click();
+    const result = page.getByRole('dialog', { name: `Setup check — ${SECOND}` });
+    await expect(result.getByText('Setup incomplete')).toBeVisible();
+    await result.locator('.ad-modal-f').getByRole('button', { name: 'Close' }).click();
+
+    const first = page.getByRole('table', { name: 'Cameras' }).getByText(CAMERA).locator('xpath=ancestor::tr');
+    await first.getByRole('button', { name: `Disable ${CAMERA}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(first.getByText('Enabled')).toBeVisible();
+    await first.getByRole('button', { name: `Disable ${CAMERA}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Disable camera' }).click();
+    await expect(first.getByText('Disabled')).toBeVisible();
   });
 });
 
