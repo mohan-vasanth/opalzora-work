@@ -117,7 +117,8 @@ function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
+/** Shared authenticated request (cookie session, CSRF header, refresh-and-retry). The admin API reuses it. */
+export async function request<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
   try {
     return await send<T>(method, path, body);
   } catch (e) {
@@ -135,6 +136,15 @@ async function request<T>(method: string, path: string, body?: unknown, retry = 
 }
 
 const p = (id: string) => encodeURIComponent(id);
+
+/** For file uploads (which use XMLHttpRequest for progress): a valid CSRF token, and a fresh session if the old one expired. */
+export async function prepareUpload(): Promise<string> {
+  await httpApi.me(); // refreshes an expired access cookie; throws only on network/server errors
+  if (!readCookie('XSRF-TOKEN')) await send('GET', '/auth/csrf');
+  return readCookie('XSRF-TOKEN') ?? '';
+}
+
+export { ApiError, KNOWN_CODES, statusToCode };
 
 export const httpApi: LiveViewApi = {
   isDemo: false,

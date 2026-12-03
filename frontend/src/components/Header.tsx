@@ -60,6 +60,11 @@ function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
             <b>{user.fullName}</b>
             <span>{user.email}</span>
           </div>
+          {user.role === 'ADMIN' && (
+            <Link role="menuitem" to="/admin" onClick={() => setOpen(false)}>
+              <Icon name="building" /> Admin dashboard
+            </Link>
+          )}
           <Link role="menuitem" to="/account/password" onClick={() => setOpen(false)}>
             <Icon name="shield" /> Change password
           </Link>

@@ -30,6 +30,11 @@ public abstract class IntegrationTestBase {
     protected static final LocalDatabase DB = LocalDatabase.shared();
     protected static final FakeSupabaseAuth AUTH = FakeSupabaseAuth.shared();
 
+    static {
+        // Real Supabase creates the auth.users row itself when a user is created; the local stub database needs it.
+        AUTH.onUserCreated((id, email) -> DB.exec("insert into auth.users (id, email) values ('" + id + "', '" + email.replace("'", "''") + "')"));
+    }
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", DB::appJdbcUrl);
@@ -58,6 +63,10 @@ public abstract class IntegrationTestBase {
         DB.reset();
         AUTH.reset();
         rateLimiter.reset();
+        // the two seeded photos of project A have real (tiny) files in the local storage stand-in
+        for (String p : List.of("projects/a/photos/2026-12-01/1.jpg", "projects/a/photos/2026-12-01/2.jpg")) {
+            AUTH.storage().put("project-photos", p, TestImages.jpeg(2, 2), "image/jpeg");
+        }
     }
 
     protected TestHttp http() {

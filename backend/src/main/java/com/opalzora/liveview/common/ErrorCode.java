@@ -13,6 +13,7 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "This action is not supported."),
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "Please check the highlighted fields."),
     CONFLICT(HttpStatus.CONFLICT, "This conflicts with existing information."),
+    PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "The upload is too large."),
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts. Please wait and try again."),
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable. Please try again shortly."),
     SERVER(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");

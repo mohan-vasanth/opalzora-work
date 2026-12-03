@@ -42,6 +42,10 @@ public class ApiException extends RuntimeException {
         return new ApiException(ErrorCode.VALIDATION_FAILED, message, Map.of(field, message), null);
     }
 
+    public static ApiException conflict(String field, String message) {
+        return new ApiException(ErrorCode.CONFLICT, message, field == null ? null : Map.of(field, message), null);
+    }
+
     public static ApiException rateLimited(long retryAfterSeconds) {
         return new ApiException(ErrorCode.RATE_LIMITED, null, null, retryAfterSeconds);
     }

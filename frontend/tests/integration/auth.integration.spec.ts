@@ -53,6 +53,8 @@ test.describe('frontend ↔ backend integration (real API mode)', () => {
 
   test('admin signs in and can see every project', async ({ page }) => {
     await signIn(page, 'admin@opalzora.test');
+    await expect(page).toHaveURL(/\/admin$/); // Phase 4G: an admin now lands on the dashboard
+    await page.goto('/');                      // the customer view still lists every project for an admin
     await expect(page.getByText('MY HOME')).toBeVisible();
     const options = await projectOptions(page);
     expect(options).toHaveLength(3);

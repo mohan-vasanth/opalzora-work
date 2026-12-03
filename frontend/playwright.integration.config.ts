@@ -22,8 +22,13 @@ export default defineConfig({
     locale: 'en-IN',
   },
   projects: [
-    { name: 'desktop-1280', use: { viewport: { width: 1280, height: 800 } } },
-    { name: 'phone-390', use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    // Customer-portal integration tests (Phases 3, 4). The admin specs run in their own projects, after these,
+    // because they create projects and customers that the customer-portal tests do not expect to see.
+    { name: 'desktop-1280', testIgnore: /admin.*\.integration\.spec/, use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'phone-390', testIgnore: /admin.*\.integration\.spec/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    // Admin dashboard (Phase 4G)
+    { name: 'admin-1280', testMatch: /admin\.integration\.spec/, use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'admin-390', testMatch: /admin-mobile\.integration\.spec/, use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ],
   webServer: [
     {

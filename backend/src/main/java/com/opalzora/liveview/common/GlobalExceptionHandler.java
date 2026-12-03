@@ -45,6 +45,22 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.VALIDATION_FAILED, "Some request values are not valid.", null, req);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiResponse<Void>> tooLarge(Exception e, HttpServletRequest req) {
+        return respond(ErrorCode.PAYLOAD_TOO_LARGE, "A file is larger than the 10 MB limit.", null, req);
+    }
+
+    @ExceptionHandler({org.springframework.web.multipart.MultipartException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    ResponseEntity<ApiResponse<Void>> badMultipart(Exception e, HttpServletRequest req) {
+        return respond(ErrorCode.VALIDATION_FAILED, "The upload is not valid.", null, req);
+    }
+
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    ResponseEntity<ApiResponse<Void>> duplicate(Exception e, HttpServletRequest req) {
+        return respond(ErrorCode.CONFLICT, "This conflicts with existing information.", null, req);
+    }
+
     @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
     ResponseEntity<ApiResponse<Void>> constraint(jakarta.validation.ConstraintViolationException e, HttpServletRequest req) {
         return respond(ErrorCode.VALIDATION_FAILED, "Some request values are not valid.", null, req);

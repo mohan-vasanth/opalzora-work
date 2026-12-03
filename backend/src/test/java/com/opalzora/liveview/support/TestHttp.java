@@ -103,10 +103,49 @@ public final class TestHttp {
         return raw(method, path, payload, h);
     }
 
+    public record FilePart(String field, String filename, String contentType, byte[] data) {}
+
+    /** multipart/form-data POST with the CSRF header added automatically (like the admin screens will do). */
+    public Res multipart(String path, Map<String, String> fields, List<FilePart> files) {
+        return multipart(path, fields, files, true);
+    }
+
+    public Res multipart(String path, Map<String, String> fields, List<FilePart> files, boolean withCsrf) {
+        String boundary = "----lvtest" + System.nanoTime();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        try {
+            for (Map.Entry<String, String> f : fields.entrySet()) {
+                out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + f.getKey() + "\"\r\n\r\n" + f.getValue() + "\r\n").getBytes(utf8));
+            }
+            for (FilePart p : files) {
+                out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + p.field() + "\"; filename=\"" + p.filename()
+                        + "\"\r\nContent-Type: " + p.contentType() + "\r\n\r\n").getBytes(utf8));
+                out.write(p.data());
+                out.write("\r\n".getBytes(utf8));
+            }
+            out.write(("--" + boundary + "--\r\n").getBytes(utf8));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "multipart/form-data; boundary=" + boundary);
+        if (withCsrf) {
+            if (cookie("XSRF-TOKEN") == null) get("/api/auth/csrf");
+            h.put("X-XSRF-TOKEN", cookie("XSRF-TOKEN"));
+        }
+        return rawBytes("POST", path, out.toByteArray(), h);
+    }
+
     public Res raw(String method, String path, String payload, Map<String, String> headers) {
+        Map<String, String> h = new LinkedHashMap<>(headers);
+        if (payload != null && !h.containsKey("Content-Type")) h.put("Content-Type", "application/json");
+        return rawBytes(method, path, payload == null ? null : payload.getBytes(java.nio.charset.StandardCharsets.UTF_8), h);
+    }
+
+    public Res rawBytes(String method, String path, byte[] payload, Map<String, String> headers) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
-                .method(method, payload == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(payload));
-        if (payload != null && !headers.containsKey("Content-Type")) b.header("Content-Type", "application/json");
+                .method(method, payload == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(payload));
         headers.forEach((k, v) -> {
             if (v != null) b.header(k, v);
         });

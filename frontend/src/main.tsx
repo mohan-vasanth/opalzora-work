@@ -6,6 +6,7 @@ import '@fontsource/lato/700.css';
 import '@fontsource/lato/900.css';
 import './styles/opalzora.css';
 import './styles/additions.css';
+import './admin/admin.css';
 import { App } from './App';
 import { loadApi } from './api';
 

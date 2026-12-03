@@ -24,7 +24,9 @@ export function LoginPage() {
   const [touched, setTouched] = useState(false);
 
   if (state.status === 'loading') return <PageLoading />;
-  if (state.status === 'authenticated' && !busy) return <Navigate to={state.user.mustChangePassword ? '/account/password' : from} replace />;
+  // An admin who did not ask for a specific page lands on the dashboard; customers are unaffected.
+  const landing = (role: string) => (role === 'ADMIN' && from === '/' ? '/admin' : from);
+  if (state.status === 'authenticated' && !busy) return <Navigate to={state.user.mustChangePassword ? '/account/password' : landing(state.user.role)} replace />;
 
   const emailErr = touched && !EMAIL_RE.test(email.trim()) ? 'Enter a valid email address.' : null;
   const passErr = touched && !password ? 'Enter your password.' : null;
@@ -37,7 +39,7 @@ export function LoginPage() {
     setError(null);
     try {
       const user = await login(email.trim(), password);
-      navigate(user.mustChangePassword ? '/account/password' : from, { replace: true });
+      navigate(user.mustChangePassword ? '/account/password' : landing(user.role), { replace: true });
     } catch (err) {
       setError(friendlyMessage(err));
       setPassword('');

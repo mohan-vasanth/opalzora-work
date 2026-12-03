@@ -4,6 +4,15 @@ import type { LiveViewApi } from './api/types';
 import { ApiProvider } from './app/ApiContext';
 import { AuthProvider } from './app/AuthContext';
 import { IconSprite } from './components/IconSprite';
+import { AdminLayout, RequireAdmin } from './admin/AdminLayout';
+import { CustomersPage } from './admin/pages/CustomersPage';
+import { CustomerDetailPage } from './admin/pages/CustomerDetailPage';
+import { DashboardPage } from './admin/pages/DashboardPage';
+import { AdminInspectionsPage } from './admin/pages/AdminInspectionsPage';
+import { AdminPhotosPage } from './admin/pages/AdminPhotosPage';
+import { AdminReportsPage } from './admin/pages/AdminReportsPage';
+import { ProjectDetailPage } from './admin/pages/ProjectDetailPage';
+import { ProjectsPage } from './admin/pages/ProjectsPage';
 import { CustomerLayout, PlainLayout, RequireAuth } from './layout/Layouts';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { HomePage } from './pages/HomePage';
@@ -40,6 +49,19 @@ export function AppRoutes() {
           <Route path="/photos" element={<PhotosPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/inspections" element={<InspectionsPage />} />
+        </Route>
+        {/* Admin dashboard: guarded here for convenience, and again by the backend on every /api/admin call */}
+        <Route element={<RequireAdmin />}>
+          <Route element={<AdminLayout />}>
+            <Route path="/admin" element={<DashboardPage />} />
+            <Route path="/admin/customers" element={<CustomersPage />} />
+            <Route path="/admin/customers/:id" element={<CustomerDetailPage />} />
+            <Route path="/admin/projects" element={<ProjectsPage />} />
+            <Route path="/admin/projects/:id" element={<ProjectDetailPage />} />
+            <Route path="/admin/photos" element={<AdminPhotosPage />} />
+            <Route path="/admin/reports" element={<AdminReportsPage />} />
+            <Route path="/admin/inspections" element={<AdminInspectionsPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

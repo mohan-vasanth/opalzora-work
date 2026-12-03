@@ -17,6 +17,10 @@ spring:
   sql:
     init:
       mode: never   # the app never creates or changes database objects; migrations are reviewed and applied separately
+  servlet:
+    multipart:
+      max-file-size: 10MB        # one photo; larger files get 413
+      max-request-size: 110MB    # up to 10 photos per request
   web:
     error:          # fallback /error responses never include details (API errors use the JSON envelope)
       include-message: never

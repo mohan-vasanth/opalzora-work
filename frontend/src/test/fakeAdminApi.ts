@@ -1,0 +1,59 @@
+import { vi } from 'vitest';
+import type { AdminApi } from '../admin/adminApi';
+import type { AdminProject, Customer } from '../admin/types';
+
+export const customer = (over: Partial<Customer> = {}): Customer => ({
+  id: 'c-1', fullName: 'Priya Raman', email: 'priya@opalzora.test', phone: '98765 43210', active: true,
+  mustChangePassword: true, projectCount: 1, createdAt: '2026-12-01T05:00:00Z', ...over,
+});
+
+export const project = (over: Partial<AdminProject> = {}): AdminProject => ({
+  id: 'p-1', customerId: 'c-1', customerName: 'Priya Raman', projectName: 'Raman Residence', projectLocation: 'Trichy',
+  projectType: 'Residential', builtUpAreaSqft: 1800, startDate: '2026-12-01', expectedCompletionDate: '2027-09-30', status: 'ACTIVE',
+  progressPercentage: 24, viewingHours: { start: '09:00', end: '17:00', timezone: 'Asia/Kolkata' }, createdAt: '2026-12-01T05:00:00Z', ...over,
+});
+
+/** An AdminApi where every method is a spy returning sensible data; override per test. */
+export function makeAdminApi(over: Partial<AdminApi> = {}): AdminApi & { [K in keyof AdminApi]: ReturnType<typeof vi.fn> } {
+  const customers = [customer(), customer({ id: 'c-2', fullName: 'Arun Kumar', email: 'arun@opalzora.test', active: false }), customer({ id: 'c-3', fullName: 'Meena S', email: 'meena@opalzora.test' })];
+  const base: AdminApi = {
+    listCustomers: async (q) => ({ items: customers.filter((c) => !q.q || c.fullName.toLowerCase().includes(q.q.toLowerCase())), total: customers.length, page: q.page ?? 0, size: q.size ?? 20 }),
+    getCustomer: async (id) => customers.find((c) => c.id === id) ?? customers[0],
+    createCustomer: async (i) => ({ customer: customer({ id: 'c-new', fullName: i.fullName, email: i.email }), temporaryPassword: 'Xk7mQ2vRt9LpWz4N' }),
+    updateCustomer: async (id, i) => customer({ id, fullName: i.fullName, phone: i.phone }),
+    setCustomerActive: async (id, active) => ({ customer: customer({ id, active }), providerSynced: true }),
+    resetCustomerPassword: async (id) => ({ customer: customer({ id }), temporaryPassword: 'Rs3nBv8TqYk6HdJm' }),
+    listProjects: async (q) => {
+      const all = [project(), project({ id: 'p-2', projectName: 'Second Villa', status: 'PLANNED' })];
+      const items = all.filter((p) => !q.status || p.status === q.status);
+      return { items, total: items.length, page: 0, size: q.size ?? 20 };
+    },
+    getProject: async () => project(),
+    createProject: async () => project(),
+    updateProject: async () => project(),
+    setProjectStatus: async () => project(),
+    listStages: async () => [],
+    updateStage: async () => [],
+    listPhotoDates: async () => [],
+    listPhotos: async () => [],
+    uploadPhotos: async () => ({ created: 0, rejected: 0, results: [] }),
+    deletePhoto: async () => undefined,
+    listReports: async () => [],
+    getReport: async () => { throw new Error('not stubbed'); },
+    createReport: async () => { throw new Error('not stubbed'); },
+    updateReport: async () => { throw new Error('not stubbed'); },
+    listInspections: async () => [],
+    createInspection: async () => { throw new Error('not stubbed'); },
+    updateInspection: async () => { throw new Error('not stubbed'); },
+    addChecklistItem: async () => { throw new Error('not stubbed'); },
+    updateChecklistItem: async () => { throw new Error('not stubbed'); },
+    deleteChecklistItem: async () => undefined,
+    uploadInspectionPhotos: async () => ({ created: 0, rejected: 0, results: [] }),
+    deleteInspectionPhoto: async () => undefined,
+    listAudit: async () => [],
+    getDashboardSummary: async () => ({ totalPhotos: 42, totalReports: 17, pendingInspections: 11, completedInspections: 6 }),
+  };
+  const merged = { ...base, ...over } as AdminApi;
+  const spies = Object.fromEntries(Object.entries(merged).map(([k, fn]) => [k, vi.fn(fn as never)]));
+  return spies as never;
+}

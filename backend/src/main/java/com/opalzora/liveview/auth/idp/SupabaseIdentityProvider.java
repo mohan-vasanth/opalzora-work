@@ -131,6 +131,67 @@ public class SupabaseIdentityProvider implements IdentityProvider {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record UserResponse(@JsonProperty("id") String id) {}
+
+    @Override
+    public UUID createUser(String email, String password) {
+        try {
+            UserResponse r = adminClient.post()
+                    .uri("/admin/users")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("email", email, "password", password, "email_confirm", true))
+                    .exchange((req, res) -> {
+                        HttpStatusCode status = res.getStatusCode();
+                        if (status.is2xxSuccessful()) return res.bodyTo(UserResponse.class);
+                        String code = errorCode(res.getBody());
+                        if ("email_exists".equals(code) || "user_already_exists".equals(code)) {
+                            throw new IdpException(IdpException.Kind.EMAIL_EXISTS, "create user");
+                        }
+                        if ("weak_password".equals(code)) throw new IdpException(IdpException.Kind.WEAK_PASSWORD, "create user");
+                        throw failure(status, code, IdpException.Kind.UNAVAILABLE, "create user");
+                    });
+            if (r == null || r.id() == null) throw new IdpException(IdpException.Kind.UNAVAILABLE, "create user response incomplete");
+            try {
+                return UUID.fromString(r.id());
+            } catch (IllegalArgumentException e) {
+                throw new IdpException(IdpException.Kind.UNAVAILABLE, "create user returned a malformed id");
+            }
+        } catch (RestClientException e) {
+            throw new IdpException(IdpException.Kind.UNAVAILABLE, e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public boolean deleteUser(UUID userId) {
+        try {
+            Boolean ok = adminClient.delete().uri("/admin/users/{id}", userId)
+                    .exchange((req, res) -> res.getStatusCode().is2xxSuccessful());
+            return Boolean.TRUE.equals(ok);
+        } catch (RestClientException e) {
+            log.warn("Identity provider user removal failed: {}", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    @Override
+    public boolean setBanned(UUID userId, boolean banned) {
+        try {
+            Boolean ok = adminClient.put().uri("/admin/users/{id}", userId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("ban_duration", banned ? "876000h" : "none"))
+                    .exchange((req, res) -> {
+                        if (res.getStatusCode().is2xxSuccessful()) return true;
+                        log.warn("Identity provider ban update returned HTTP {}", res.getStatusCode().value());
+                        return false;
+                    });
+            return Boolean.TRUE.equals(ok);
+        } catch (RestClientException e) {
+            log.warn("Identity provider ban update failed: {}", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     /** Supabase Auth error codes that mean "these credentials / this session are not accepted". */
     private static final Set<String> REJECTION_CODES = Set.of(
             "invalid_credentials", "invalid_grant", "refresh_token_not_found", "refresh_token_already_used",

@@ -82,7 +82,7 @@ export function PhotosPage() {
           {list.length > 0 && (
             <div className="gal">
               {list.map((p, i) => (
-                <PhotoCard key={p.id} url={p.url} caption={p.caption} meta={meta(p.photoDate, p.takenAt)} onOpen={() => setViewer(i)} />
+                <PhotoCard key={p.id} url={p.url} caption={p.caption} meta={meta(p.photoDate, p.takenAt)} onOpen={() => setViewer(i)} onReload={photos.reload} />
               ))}
             </div>
           )}

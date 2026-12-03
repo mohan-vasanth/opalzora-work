@@ -55,6 +55,7 @@ public final class FakeSupabaseAuth implements AutoCloseable {
     private record Session(UUID sessionId, UUID userId) {}
 
     private final HttpServer server;
+    private final FakeSupabaseStorage storage = new FakeSupabaseStorage(SECRET_KEY);
     private final RSAKey signingKey;
     private final RSAKey foreignKey;
     private final JsonMapper json = JsonMapper.builder().build();
@@ -79,8 +80,14 @@ public final class FakeSupabaseAuth implements AutoCloseable {
         }
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.createContext("/auth/v1/", this::handle);
+        server.createContext("/storage/v1/", storage::handle);
         server.start();
         reset();
+    }
+
+    /** The Storage stand-in served from the same base URL (like one Supabase project URL). */
+    public FakeSupabaseStorage storage() {
+        return storage;
     }
 
     public static synchronized FakeSupabaseAuth shared() {
@@ -101,7 +108,9 @@ public final class FakeSupabaseAuth implements AutoCloseable {
         accounts.clear();
         passwords.clear();
         refreshTokens.clear();
+        banned.clear();
         calls.clear();
+        storage.reset();
         accessTtl = Duration.ofHours(1);
         unavailable = false;
         failNextGrantWithPassword = null;
@@ -125,6 +134,24 @@ public final class FakeSupabaseAuth implements AutoCloseable {
 
     public void setUnavailable(boolean unavailable) {
         this.unavailable = unavailable;
+    }
+
+    /** Called when the admin API creates a user (real Supabase also creates the auth.users row the profile references). */
+    public interface UserCreatedListener { void created(UUID id, String email); }
+
+    private volatile UserCreatedListener userCreatedListener;
+    private final java.util.Set<UUID> banned = ConcurrentHashMap.newKeySet();
+
+    public void onUserCreated(UserCreatedListener l) {
+        this.userCreatedListener = l;
+    }
+
+    public boolean isBanned(UUID userId) {
+        return banned.contains(userId);
+    }
+
+    public boolean userExists(String email) {
+        return accounts.containsKey(email);
     }
 
     public void failNextPasswordGrantWith(String password) {
@@ -217,8 +244,16 @@ public final class FakeSupabaseAuth implements AutoCloseable {
                 logout(ex);
                 return;
             }
+            if (path.equals("/auth/v1/admin/users") && method.equals("POST")) {
+                adminCreate(ex);
+                return;
+            }
             if (path.startsWith("/auth/v1/admin/users/") && method.equals("PUT")) {
                 adminUpdate(ex, path.substring("/auth/v1/admin/users/".length()));
+                return;
+            }
+            if (path.startsWith("/auth/v1/admin/users/") && method.equals("DELETE")) {
+                adminDelete(ex, path.substring("/auth/v1/admin/users/".length()));
                 return;
             }
             respond(ex, 404, Map.of("msg", "not found"));
@@ -248,6 +283,11 @@ public final class FakeSupabaseAuth implements AutoCloseable {
                 respond(ex, 400, Map.of("code", 400, "error_code", "invalid_credentials", "msg", "Invalid login credentials"));
                 return;
             }
+            if (banned.contains(a.id())) {
+                calls.add("token:password:banned");
+                respond(ex, 400, Map.of("code", 400, "error_code", "user_banned", "msg", "User is banned"));
+                return;
+            }
             calls.add("token:password:" + a.email());
             UUID subject = a.id();
             if (nextGrantSubject != null) {
@@ -257,6 +297,11 @@ public final class FakeSupabaseAuth implements AutoCloseable {
             respond(ex, 200, issue(subject, UUID.randomUUID()));
         } else if ("refresh_token".equals(grant)) {
             Session s = refreshTokens.remove(String.valueOf(body.get("refresh_token")));
+            if (s != null && banned.contains(s.userId())) {
+                calls.add("token:refresh:banned");
+                respond(ex, 400, Map.of("code", 400, "error_code", "user_banned", "msg", "User is banned"));
+                return;
+            }
             if (s == null) {
                 calls.add("token:refresh:fail");
                 respond(ex, 400, Map.of("code", 400, "error_code", "refresh_token_not_found", "msg", "Invalid Refresh Token"));
@@ -298,6 +343,14 @@ public final class FakeSupabaseAuth implements AutoCloseable {
         }
         UUID userId = UUID.fromString(id);
         Map<String, String> body = json.readValue(ex.getRequestBody(), new TypeReference<Map<String, String>>() {});
+        if (body.containsKey("ban_duration")) {
+            if ("none".equals(body.get("ban_duration"))) banned.remove(userId); else banned.add(userId);
+            // like Supabase: a ban blocks refreshing, so existing refresh tokens stop working
+            if (banned.contains(userId)) refreshTokens.values().removeIf(s -> s.userId().equals(userId));
+            calls.add("admin:ban:" + userId + ":" + body.get("ban_duration"));
+            respond(ex, 200, Map.of("id", userId.toString()));
+            return;
+        }
         String pw = body.get("password");
         if (pw == null || pw.length() < 6) {
             respond(ex, 422, Map.of("error_code", "weak_password", "msg", "Password should be at least 6 characters"));
@@ -306,6 +359,43 @@ public final class FakeSupabaseAuth implements AutoCloseable {
         passwords.put(userId, pw);
         calls.add("admin:update_password:" + userId);
         respond(ex, 200, Map.of("id", userId.toString()));
+    }
+
+    private void adminCreate(HttpExchange ex) throws IOException {
+        if (!SECRET_KEY.equals(ex.getRequestHeaders().getFirst("apikey"))) {
+            respond(ex, 401, Map.of("msg", "admin key required"));
+            return;
+        }
+        Map<String, Object> body = json.readValue(ex.getRequestBody(), new TypeReference<Map<String, Object>>() {});
+        String email = String.valueOf(body.get("email"));
+        String pw = String.valueOf(body.get("password"));
+        if (accounts.containsKey(email)) {
+            respond(ex, 422, Map.of("error_code", "email_exists", "msg", "A user with this email address has already been registered"));
+            return;
+        }
+        if (pw.length() < 6) {
+            respond(ex, 422, Map.of("error_code", "weak_password", "msg", "weak"));
+            return;
+        }
+        UUID id = UUID.randomUUID();
+        UserCreatedListener l = userCreatedListener;
+        if (l != null) l.created(id, email);
+        add(id, email, pw);
+        calls.add("admin:create_user:" + id);
+        respond(ex, 200, Map.of("id", id.toString(), "email", email));
+    }
+
+    private void adminDelete(HttpExchange ex, String id) throws IOException {
+        if (!SECRET_KEY.equals(ex.getRequestHeaders().getFirst("apikey"))) {
+            respond(ex, 401, Map.of("msg", "admin key required"));
+            return;
+        }
+        UUID userId = UUID.fromString(id);
+        accounts.values().removeIf(a -> a.id().equals(userId));
+        passwords.remove(userId);
+        refreshTokens.values().removeIf(s -> s.userId().equals(userId));
+        calls.add("admin:delete_user:" + userId);
+        respondRaw(ex, 200, "{}");
     }
 
     private static String query(URI uri, String name) {

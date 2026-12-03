@@ -22,6 +22,12 @@ public final class TestLiveViewApplication {
         LocalDatabase db = LocalDatabase.shared();
         FakeSupabaseAuth auth = FakeSupabaseAuth.shared();
 
+        auth.onUserCreated((id, email) -> db.exec("insert into auth.users (id, email) values ('" + id + "', '" + email.replace("'", "''") + "')"));
+        // the two seeded photos of project A get real (tiny) image files in the local storage stand-in
+        for (String p : java.util.List.of("projects/a/photos/2026-12-01/1.jpg", "projects/a/photos/2026-12-01/2.jpg")) {
+            auth.storage().put("project-photos", p, com.opalzora.liveview.support.TestImages.jpeg(64, 48), "image/jpeg");
+        }
+
         System.setProperty("spring.profiles.active", "local");
         System.setProperty("spring.datasource.url", db.appJdbcUrl());
         System.setProperty("spring.datasource.username", LocalDatabase.APP_USER);

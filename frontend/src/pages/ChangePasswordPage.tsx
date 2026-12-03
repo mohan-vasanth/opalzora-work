@@ -41,12 +41,12 @@ export function ChangePasswordPage() {
     setError(null);
     setCurrentErr(null);
     try {
-      await changePassword(current, next);
+      const updated = await changePassword(current, next);
       setDone(true);
       setCurrent('');
       setNext('');
       setConfirm('');
-      window.setTimeout(() => navigate('/', { replace: true }), 1200);
+      window.setTimeout(() => navigate(updated.role === 'ADMIN' ? '/admin' : '/', { replace: true }), 1200);
     } catch (err) {
       if (err instanceof ApiError && err.fieldErrors.currentPassword) setCurrentErr(err.fieldErrors.currentPassword);
       else setError(friendlyMessage(err));

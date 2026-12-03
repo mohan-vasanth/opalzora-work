@@ -1,0 +1,242 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/errors';
+import { makeAdminApi } from '../test/fakeAdminApi';
+import { renderAdminAt, userOf } from '../test/renderAdmin';
+import { checkPhotoFiles, MAX_BYTES } from './ui/PhotoUploader';
+import { describeInspectionChange } from './pages/AdminInspectionsPage';
+
+const file = (name: string, type: string, size = 1000) => new File([new Uint8Array(size)], name, { type });
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('access to the admin area', () => {
+  it('an admin sees the dashboard with real numbers from the API', async () => {
+    const api = makeAdminApi();
+    renderAdminAt('/admin', userOf('ADMIN'), api);
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    const stats = await screen.findByTestId('dashboard-stats');
+    expect(within(stats).getByText('Total customers').previousElementSibling).toHaveTextContent('3');
+    expect(within(stats).getByText('Active customers').previousElementSibling).toHaveTextContent('2'); // counted, not guessed
+    expect(within(stats).getByText('Total projects').previousElementSibling).toHaveTextContent('2');
+    expect(within(stats).getByText('Planned projects').previousElementSibling).toHaveTextContent('1');
+    expect(within(stats).getByText('On-hold projects').previousElementSibling).toHaveTextContent('0');
+    expect(api.listProjects).toHaveBeenCalledWith({ status: 'ON_HOLD', size: 1 });
+  });
+
+  it('the four whole-system totals come from the summary endpoint', async () => {
+    const api = makeAdminApi();
+    renderAdminAt('/admin', userOf('ADMIN'), api);
+    const totals = await screen.findByTestId('dashboard-totals');
+    expect(within(totals).getByText('Site photos').previousElementSibling).toHaveTextContent('42');
+    expect(within(totals).getByText('Daily reports').previousElementSibling).toHaveTextContent('17');
+    expect(within(totals).getByText('Pending inspections').previousElementSibling).toHaveTextContent('11');
+    expect(within(totals).getByText('Completed inspections').previousElementSibling).toHaveTextContent('6');
+    expect(api.getDashboardSummary).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Not available yet')).not.toBeInTheDocument();
+  });
+
+  it('if the totals cannot be loaded the rest of the dashboard still works, and the totals can be retried', async () => {
+    const getDashboardSummary = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('SERVER', 'boom', 500))
+      .mockResolvedValue({ totalPhotos: 1, totalReports: 2, pendingInspections: 3, completedInspections: 4 });
+    renderAdminAt('/admin', userOf('ADMIN'), makeAdminApi({ getDashboardSummary }));
+    expect(await screen.findByTestId('dashboard-stats')).toBeInTheDocument();      // customers/projects unaffected
+    const retry = await screen.findByRole('button', { name: /try again|retry/i });
+    await userEvent.click(retry);
+    const totals = await screen.findByTestId('dashboard-totals');
+    expect(within(totals).getByText('Completed inspections').previousElementSibling).toHaveTextContent('4');
+  });
+
+  it('a customer who opens an admin address is sent to the customer portal and no admin API is called', async () => {
+    const api = makeAdminApi();
+    renderAdminAt('/admin/customers', userOf('CUSTOMER'), api);
+    expect(await screen.findByText('No project is linked to your account yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Customers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Admin sections' })).not.toBeInTheDocument();
+    for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('a signed-out visitor is sent to sign-in', async () => {
+    const api = makeAdminApi();
+    renderAdminAt('/admin/projects', null, api);
+    expect(await screen.findByText('SIGN IN')).toBeInTheDocument();
+    for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('shows an error state with a retry when the summary cannot be loaded', async () => {
+    const listCustomers = vi.fn().mockRejectedValueOnce(new ApiError('SERVER', 'boom', 500)).mockResolvedValue({ items: [], total: 0, page: 0, size: 100 });
+    renderAdminAt('/admin', userOf('ADMIN'), makeAdminApi({ listCustomers }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('dashboard-stats')).toBeInTheDocument();
+  });
+
+  it('navigation lists every admin section', async () => {
+    renderAdminAt('/admin', userOf('ADMIN'), makeAdminApi());
+    const nav = await screen.findByRole('navigation', { name: 'Admin sections' });
+    for (const label of ['Dashboard', 'Customers', 'Projects', 'Photos', 'Reports', 'Inspections']) expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Account \/ password/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sign out/ })).toBeInTheDocument();
+  });
+});
+
+describe('customer management', () => {
+  it('creates a customer and shows the temporary password exactly once, never storing it', async () => {
+    const log = vi.spyOn(console, 'log');
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await user.type(screen.getByLabelText('Full name'), 'Lakshmi Narayan');
+    await user.type(screen.getByLabelText('Email (sign-in)'), 'lakshmi@opalzora.test');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+
+    const secret = await screen.findByTestId('temp-password');
+    expect(secret).toHaveTextContent('Xk7mQ2vRt9LpWz4N');
+    expect(api.createCustomer).toHaveBeenCalledWith({ fullName: 'Lakshmi Narayan', email: 'lakshmi@opalzora.test', phone: null });
+    expect(screen.getByText(/shown only once/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'I have saved it' }));
+    await waitFor(() => expect(screen.queryByTestId('temp-password')).not.toBeInTheDocument());
+    expect(document.body.textContent).not.toContain('Xk7mQ2vRt9LpWz4N');
+    // not in any browser storage, and never logged
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toContain('Xk7mQ2vRt9LpWz4N');
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('validates the form in the browser and shows the server’s duplicate-email message', async () => {
+    const createCustomer = vi.fn().mockRejectedValue(new ApiError('CONFLICT', 'x', 409, { email: 'A customer with this email already exists.' }));
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(screen.getByText("Enter the customer's name.")).toBeInTheDocument();
+    expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
+    expect(createCustomer).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Full name'), 'Dup Person');
+    await user.type(screen.getByLabelText('Email (sign-in)'), 'priya@opalzora.test');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('A customer with this email already exists.')).toBeInTheDocument();
+  });
+
+  it('searches customers', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), api);
+    expect(await screen.findByText('Arun Kumar')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Search by name or email'), 'meena');
+    await waitFor(() => expect(screen.queryByText('Arun Kumar')).not.toBeInTheDocument());
+    expect(screen.getByText('Meena S')).toBeInTheDocument();
+  });
+
+  it('asks for confirmation before deactivating, and does nothing if cancelled', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers/c-1', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    const dialog = screen.getByRole('dialog', { name: 'Deactivate this customer?' });
+    expect(dialog).toHaveTextContent('signed out everywhere immediately');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.setCustomerActive).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Deactivate' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+    await waitFor(() => expect(api.setCustomerActive).toHaveBeenCalledWith('c-1', false));
+    expect(await screen.findByText('Customer deactivated.')).toBeInTheDocument();
+  });
+
+  it('offers to reactivate an inactive customer', async () => {
+    const api = makeAdminApi({ getCustomer: async () => ({ id: 'c-2', fullName: 'Arun Kumar', email: 'arun@opalzora.test', phone: null, active: false, mustChangePassword: false, projectCount: 0, createdAt: '2026-12-01T05:00:00Z' }) });
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers/c-2', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: 'Reactivate' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reactivate' }));
+    await waitFor(() => expect(api.setCustomerActive).toHaveBeenCalledWith('c-2', true));
+  });
+
+  it('asks for confirmation before resetting a password, then shows the new one once', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers/c-1', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: 'Reset password' }));
+    expect(api.resetCustomerPassword).not.toHaveBeenCalled();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset password' }));
+    expect(await screen.findByTestId('temp-password')).toHaveTextContent('Rs3nBv8TqYk6HdJm');
+    await user.click(screen.getByRole('button', { name: 'I have saved it' }));
+    expect(document.body.textContent).not.toContain('Rs3nBv8TqYk6HdJm');
+  });
+
+  it('warns when deactivation could not be passed on to the sign-in service', async () => {
+    const api = makeAdminApi({ setCustomerActive: async (id) => ({ customer: { id, fullName: 'x', email: 'x@x.co', phone: null, active: false, mustChangePassword: false, projectCount: 0, createdAt: '2026-12-01T05:00:00Z' }, providerSynced: false }) });
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers/c-1', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+    expect(await screen.findByText(/could not be told/)).toBeInTheDocument();
+  });
+});
+
+describe('project management', () => {
+  it('lists projects, filters by status, and validates the create form before calling the API', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/projects', userOf('ADMIN'), api);
+    expect(await screen.findByText('Raman Residence')).toBeInTheDocument();
+    expect(screen.getByText('Second Villa')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Status'), 'PLANNED');
+    await waitFor(() => expect(screen.queryByText('Raman Residence')).not.toBeInTheDocument());
+    expect(screen.getByText('Second Villa')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /New project/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create project' }));
+    expect(screen.getByText('Choose the customer.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the project name.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the project location.')).toBeInTheDocument();
+    expect(api.createProject).not.toHaveBeenCalled();
+  });
+
+  it('offers only the four approved project statuses', async () => {
+    renderAdminAt('/admin/projects/p-1', userOf('ADMIN'), makeAdminApi());
+    const select = await screen.findByLabelText('Status');
+    expect([...(select as HTMLSelectElement).options].map((o) => o.value)).toEqual(['PLANNED', 'ACTIVE', 'ON_HOLD', 'COMPLETED']);
+  });
+});
+
+describe('photo upload checks', () => {
+  it('accepts JPEG, PNG and WebP up to 10 MB', () => {
+    const r = checkPhotoFiles([file('a.jpg', 'image/jpeg'), file('b.png', 'image/png'), file('c.webp', 'image/webp'), file('big.jpg', 'image/jpeg', MAX_BYTES)]);
+    expect(r.valid).toHaveLength(4);
+    expect(r.problems).toEqual([]);
+  });
+
+  it('rejects unsupported formats, empty files and files over 10 MB with a reason', () => {
+    const r = checkPhotoFiles([file('a.gif', 'image/gif'), file('d.pdf', 'application/pdf'), file('t.svg', 'image/svg+xml'), file('e.jpg', 'image/jpeg', 0), file('huge.jpg', 'image/jpeg', MAX_BYTES + 1)]);
+    expect(r.valid).toEqual([]);
+    expect(r.problems.map((p) => p.reason)).toEqual([
+      'Only JPEG, PNG and WebP images are accepted.', 'Only JPEG, PNG and WebP images are accepted.', 'Only JPEG, PNG and WebP images are accepted.',
+      'The file is empty.', 'The file is larger than 10 MB.',
+    ]);
+  });
+
+  it('allows at most 10 photos at a time', () => {
+    const files = Array.from({ length: 12 }, (_, i) => file(`p${i}.jpg`, 'image/jpeg'));
+    const r = checkPhotoFiles(files);
+    expect(r.valid).toHaveLength(10);
+    expect(r.problems).toHaveLength(2);
+    expect(checkPhotoFiles([file('x.jpg', 'image/jpeg')], 10).problems[0].reason).toContain('10 photos');
+  });
+});
+
+describe('inspection history', () => {
+  it('turns audit rows into readable lines', () => {
+    const row = (action: string, details: Record<string, unknown>) => ({ id: 1, actorId: null, actorRole: 'ADMIN', action, entityType: 'inspection', entityId: 'i', projectId: 'p', details, ipAddress: null, createdAt: '2026-12-03T05:00:00Z' });
+    expect(describeInspectionChange(row('INSPECTION_UPDATED', { from: 'UPCOMING', to: 'IN_PROGRESS' }))).toBe('Status Upcoming → In progress');
+    expect(describeInspectionChange(row('CHECKLIST_CHANGED', { change: 'added' }))).toBe('Checklist item added');
+    expect(describeInspectionChange(row('INSPECTION_PHOTO_UPLOADED', {}))).toBe('Photo uploaded');
+  });
+});

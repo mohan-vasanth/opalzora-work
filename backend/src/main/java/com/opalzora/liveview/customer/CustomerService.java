@@ -1,0 +1,125 @@
+package com.opalzora.liveview.customer;
+
+import com.opalzora.liveview.audit.AuditAction;
+import com.opalzora.liveview.audit.AuditService;
+import com.opalzora.liveview.auth.idp.IdentityProvider;
+import com.opalzora.liveview.auth.idp.IdpException;
+import com.opalzora.liveview.common.ApiException;
+import com.opalzora.liveview.customer.CustomerDtos.Customer;
+import com.opalzora.liveview.customer.CustomerDtos.CustomerWithPassword;
+import com.opalzora.liveview.customer.CustomerDtos.Page;
+import com.opalzora.liveview.customer.CustomerDtos.StatusResult;
+import com.opalzora.liveview.security.LiveViewPrincipal;
+import com.opalzora.liveview.security.RateLimiter;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CustomerService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerService.class);
+
+    private final CustomerRepository customers;
+    private final IdentityProvider idp;
+    private final AuditService audit;
+    private final RateLimiter rateLimiter;
+    private final Clock clock;
+
+    public CustomerService(CustomerRepository customers, IdentityProvider idp, AuditService audit, RateLimiter rateLimiter, Clock clock) {
+        this.customers = customers;
+        this.idp = idp;
+        this.audit = audit;
+        this.rateLimiter = rateLimiter;
+        this.clock = clock;
+    }
+
+    public Page list(String q, int page, int size) {
+        String query = q == null || q.isBlank() ? null : q.strip();
+        return new Page(customers.list(query, size, page * size), customers.count(query), page, size);
+    }
+
+    public Customer get(UUID id) {
+        return customers.find(id).orElseThrow(ApiException::notFound);
+    }
+
+    public CustomerWithPassword create(CustomerDtos.CreateRequest req, LiveViewPrincipal admin, String ip) {
+        rateLimiter.check("admin-customer-create:" + admin.id(), 60, Duration.ofMinutes(15));
+        String email = req.email().toLowerCase(Locale.ROOT);
+        if (customers.emailExists(email)) throw ApiException.conflict("email", "A customer with this email already exists.");
+
+        String temporaryPassword = TemporaryPassword.generate();
+        UUID id;
+        try {
+            id = idp.createUser(email, temporaryPassword);
+        } catch (IdpException e) {
+            if (e.kind() == IdpException.Kind.EMAIL_EXISTS) throw ApiException.conflict("email", "A customer with this email already exists.");
+            throw ApiException.unavailable();
+        }
+        try {
+            customers.insert(id, req.fullName(), email, req.phone());
+        } catch (RuntimeException e) {
+            // Undo the half-finished creation so no orphan sign-in account is left behind.
+            boolean removed = idp.deleteUser(id);
+            log.error("Customer profile insert failed (identity user {} removed: {})", id, removed, e);
+            throw e;
+        }
+        audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_CREATED, "customer", id.toString(), null,
+                Map.of(), ip));
+        return new CustomerWithPassword(get(id), temporaryPassword);
+    }
+
+    public Customer update(UUID id, CustomerDtos.UpdateRequest req, LiveViewPrincipal admin, String ip) {
+        if (!customers.update(id, req.fullName(), req.phone())) throw ApiException.notFound();
+        audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_UPDATED, "customer", id.toString(), null,
+                Map.of(), ip));
+        return get(id);
+    }
+
+    /**
+     * Deactivation ends access immediately in this app (profile check on every request plus a token cut-off)
+     * and asks the identity provider to block new sign-ins and refreshes. If that request fails the customer is
+     * still deactivated here, and the response says the provider was not updated.
+     */
+    public StatusResult setActive(UUID id, boolean active, LiveViewPrincipal admin, String ip) {
+        Customer current = get(id);
+        boolean providerSynced;
+        if (active) {
+            // Unblock first: if the provider cannot be reached, change nothing rather than leave an account half-active.
+            if (!idp.setBanned(id, false)) throw ApiException.unavailable();
+            customers.setActive(id, true, null);
+            providerSynced = true;
+        } else {
+            customers.setActive(id, false, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+            providerSynced = idp.setBanned(id, true);
+            if (!providerSynced) log.warn("Customer {} deactivated here, but the identity provider did not confirm the block", id);
+        }
+        if (current.active() != active || !providerSynced) {
+            audit.record(new AuditService.Entry(admin.id(), admin.role(),
+                    active ? AuditAction.CUSTOMER_REACTIVATED : AuditAction.CUSTOMER_DEACTIVATED, "customer", id.toString(), null,
+                    Map.of("providerSynced", providerSynced), ip));
+        }
+        return new StatusResult(get(id), providerSynced);
+    }
+
+    public CustomerWithPassword resetPassword(UUID id, LiveViewPrincipal admin, String ip) {
+        rateLimiter.check("admin-customer-reset:" + admin.id(), 60, Duration.ofMinutes(15));
+        get(id);
+        String temporaryPassword = TemporaryPassword.generate();
+        try {
+            idp.setPassword(id, temporaryPassword);
+        } catch (IdpException e) {
+            throw ApiException.unavailable();
+        }
+        customers.markTemporaryPassword(id, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+        audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_PASSWORD_RESET, "customer", id.toString(), null,
+                Map.of(), ip));
+        return new CustomerWithPassword(get(id), temporaryPassword);
+    }
+}
