@@ -2,6 +2,7 @@ package com.opalzora.liveview.customer;
 
 import com.opalzora.liveview.audit.AuditAction;
 import com.opalzora.liveview.audit.AuditService;
+import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.auth.idp.IdentityProvider;
 import com.opalzora.liveview.auth.idp.IdpException;
 import com.opalzora.liveview.common.ApiException;
@@ -31,13 +32,16 @@ public class CustomerService {
     private final AuditService audit;
     private final RateLimiter rateLimiter;
     private final Clock clock;
+    private final StreamRevocationService streams;
 
-    public CustomerService(CustomerRepository customers, IdentityProvider idp, AuditService audit, RateLimiter rateLimiter, Clock clock) {
+    public CustomerService(CustomerRepository customers, IdentityProvider idp, AuditService audit, RateLimiter rateLimiter, Clock clock,
+                           StreamRevocationService streams) {
         this.customers = customers;
         this.idp = idp;
         this.audit = audit;
         this.rateLimiter = rateLimiter;
         this.clock = clock;
+        this.streams = streams;
     }
 
     public Page list(String q, int page, int size) {
@@ -97,6 +101,7 @@ public class CustomerService {
             providerSynced = true;
         } else {
             customers.setActive(id, false, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+            streams.revokeUser(id, "CUSTOMER_DEACTIVATED"); // live views end now, not when a token would have expired
             providerSynced = idp.setBanned(id, true);
             if (!providerSynced) log.warn("Customer {} deactivated here, but the identity provider did not confirm the block", id);
         }
@@ -118,6 +123,7 @@ public class CustomerService {
             throw ApiException.unavailable();
         }
         customers.markTemporaryPassword(id, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+        streams.revokeUser(id, "PASSWORD_RESET");
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_PASSWORD_RESET, "customer", id.toString(), null,
                 Map.of(), ip));
         return new CustomerWithPassword(get(id), temporaryPassword);

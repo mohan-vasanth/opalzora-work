@@ -1,0 +1,29 @@
+# LOCAL TEST ONLY. Stands in for a CCTV camera: a password-protected RTSP server that FFmpeg publishes a synthetic
+# picture to. It listens on this machine only. The user name and password below are made up for the test.
+logLevel: info
+api: no
+metrics: no
+pprof: no
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+playback: no
+moq: no
+
+rtsp: yes
+rtspAddress: 127.0.0.1:18554
+rtspTransports: [tcp]
+rtspAuthMethods: [basic]
+
+authMethod: internal
+authInternalUsers:
+  - user: camuser
+    pass: Cam-Local-Test-Only-7Xq
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+      - action: read
+
+paths:
+  all_others:

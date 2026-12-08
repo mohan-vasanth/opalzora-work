@@ -120,12 +120,78 @@ describe('httpApi', () => {
 
   it('maps the error envelope code (e.g. outside viewing hours, password change required)', async () => {
     fetchMock.mockResolvedValueOnce(fail(403, 'OUTSIDE_VIEWING_HOURS'));
-    const err = await httpApi.getStream('p1', 'c1').catch((e) => e);
+    const err = await httpApi.createStreamSession('p1', 'c1').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.code).toBe('OUTSIDE_VIEWING_HOURS');
     expect(err.status).toBe(403);
     fetchMock.mockResolvedValueOnce(fail(403, 'PASSWORD_CHANGE_REQUIRED'));
     await expect(httpApi.listProjects()).rejects.toMatchObject({ code: 'PASSWORD_CHANGE_REQUIRED' });
+  });
+
+  it('stream sessions: asks for a session with a POST and returns it marked as a live grant', async () => {
+    setCsrfCookie('csrf');
+    const session = { sessionId: 's1', quality: 'SUB', path: 'abc-sub', whepUrl: 'https://m/abc-sub/whep', hlsUrl: 'https://m/abc-sub/index.m3u8', token: 'tok', iceServers: [], tokenExpiresAt: 'x', sessionEndsAt: 'y', isTestSource: false };
+    fetchMock.mockResolvedValue(ok(session));
+    const grant = await httpApi.createStreamSession('p 1', 'c/1');
+    expect(calls()).toEqual(['POST /api/projects/p%201/cameras/c%2F1/stream-sessions']);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ quality: 'SUB' });
+    expect(grant).toEqual({ kind: 'live', ...session });
+  });
+
+  it('stream sessions: ending and reporting use the session routes and the CSRF header, and accept the standard envelope', async () => {
+    setCsrfCookie('csrf');
+    fetchMock.mockImplementation(async () => ok(null)); // a fresh response each time: a body can be read once
+    await httpApi.endStreamSession('p1', 'c1', 's1');
+    await httpApi.reportStreamEvent('p1', 'c1', 's1', { outcome: 'STARTED', protocol: 'WEBRTC', startupMs: 700 });
+    expect(calls()).toEqual(['DELETE /api/projects/p1/cameras/c1/stream-sessions/s1', 'POST /api/projects/p1/cameras/c1/stream-sessions/s1/events']);
+    expect(fetchMock.mock.calls.every(([, init]) => init.headers['X-XSRF-TOKEN'] === 'csrf')).toBe(true);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ outcome: 'STARTED', protocol: 'WEBRTC', startupMs: 700 });
+  });
+
+  it('stream sessions: a keepalive end sends fetch keepalive with the CSRF header, in a single attempt', async () => {
+    setCsrfCookie('csrf');
+    fetchMock.mockImplementation(async () => ok(null));
+    await httpApi.endStreamSession('p1', 'c1', 's1', { keepalive: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/projects/p1/cameras/c1/stream-sessions/s1');
+    expect(init.method).toBe('DELETE');
+    expect(init.keepalive).toBe(true);
+    expect(init.credentials).toBe('same-origin');
+    expect(init.headers['X-XSRF-TOKEN']).toBe('csrf');
+  });
+
+  it('stream sessions: a keepalive end is never retried or refreshed (the page is going away), and its failure is reported to the caller', async () => {
+    setCsrfCookie('csrf');
+    fetchMock.mockImplementation(async () => fail(403, 'CSRF_INVALID'));
+    await expect(httpApi.endStreamSession('p1', 'c1', 's1', { keepalive: true })).rejects.toMatchObject({ code: 'CSRF_INVALID' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => fail(401, 'UNAUTHENTICATED'));
+    await expect(httpApi.endStreamSession('p1', 'c1', 's1', { keepalive: true })).rejects.toBeInstanceOf(ApiError);
+    expect(calls()).toEqual(['DELETE /api/projects/p1/cameras/c1/stream-sessions/s1']);
+  });
+
+  it('keepalive is never set on any other call, and an ordinary end still refreshes and retries as before', async () => {
+    setCsrfCookie('csrf');
+    fetchMock.mockImplementation(async () => ok(null));
+    await httpApi.endStreamSession('p1', 'c1', 's1');
+    await httpApi.endStreamSession('p1', 'c1', 's1', {});
+    await httpApi.reportStreamEvent('p1', 'c1', 's1', { outcome: 'STARTED', protocol: 'HLS' });
+    expect(fetchMock.mock.calls.every(([, init]) => init.keepalive === undefined)).toBe(true);
+
+    fetchMock.mockReset();
+    let first = true;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/auth/refresh') return ok({ id: 'u1' });
+      if (first) {
+        first = false;
+        return fail(401, 'UNAUTHENTICATED');
+      }
+      return ok(null);
+    });
+    await httpApi.endStreamSession('p1', 'c1', 's1');
+    expect(calls()).toEqual(['DELETE /api/projects/p1/cameras/c1/stream-sessions/s1', 'POST /api/auth/refresh', 'DELETE /api/projects/p1/cameras/c1/stream-sessions/s1']);
   });
 
   it('reports network failures as NETWORK', async () => {

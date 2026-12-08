@@ -95,6 +95,8 @@ export interface AdminApi {
   registerCameraGateway(siteId: string, input: GatewayInput): Promise<CameraGateway>;
   updateCameraGateway(id: string, input: GatewayInput): Promise<CameraGateway>;
   revokeCameraGateway(id: string): Promise<CameraGateway>;
+  /** A new agent token for the gateway. Returned once; the earlier token stops working at once. */
+  issueGatewayToken(id: string): Promise<{ token: string }>;
 }
 
 const e = encodeURIComponent;
@@ -218,6 +220,7 @@ export const httpAdminApi: AdminApi = {
   registerCameraGateway: (siteId, input) => request('POST', `/admin/camera-sites/${e(siteId)}/gateways`, input),
   updateCameraGateway: (id, input) => request('PUT', `/admin/camera-gateways/${e(id)}`, input),
   revokeCameraGateway: (id) => request('POST', `/admin/camera-gateways/${e(id)}/revoke`),
+  issueGatewayToken: (id) => request('POST', `/admin/camera-gateways/${e(id)}/token`),
 };
 
 const AdminApiContext = createContext<AdminApi>(httpAdminApi);

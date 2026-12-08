@@ -32,7 +32,13 @@ spring:
 
 server:
   port: ${PORT:8080}
-  forward-headers-strategy: native   # trust X-Forwarded-* only from the reverse proxy in front of the app
+  forward-headers-strategy: native   # trust X-Forwarded-* only from the reverse proxy in front of the app (exact address below)
+  tomcat:
+    remoteip:
+      # The ONLY peers whose X-Forwarded-For is believed: the reverse proxy's exact address, dots escaped, several separated
+      # by | (for example 10\.0\.0\.5). Tomcat's own default trusts every private range, which is far too wide. The proxy
+      # must also OVERWRITE X-Forwarded-For with the address it saw (docs/cctv-phase-c.md section 9). Patterns are refused at start-up.
+      internal-proxies: ${LIVEVIEW_TRUSTED_PROXY_IPS:127\.0\.0\.1|::1|0:0:0:0:0:0:0:1}
   servlet:
     session:
       tracking-modes: cookie
@@ -66,6 +72,19 @@ liveview:
     active-key-version: ${LIVEVIEW_CAMERA_KEY_ACTIVE_VERSION:1}
     camera-keys:                  # AES-256 keys (base64 of 32 random bytes). Add "2: ${LIVEVIEW_CAMERA_KEY_V2:}" to rotate.
       1: ${LIVEVIEW_CAMERA_KEY_V1:}
+    media:                        # central media server (MediaMTX); only used when streaming is enabled
+      api-url: ${LIVEVIEW_MEDIA_API_URL:}
+      api-user: ${LIVEVIEW_MEDIA_API_USER:}
+      api-password: ${LIVEVIEW_MEDIA_API_PASSWORD:}
+      whep-base-url: ${LIVEVIEW_MEDIA_WHEP_BASE_URL:}
+      hls-base-url: ${LIVEVIEW_MEDIA_HLS_BASE_URL:}
+      webhook-secret: ${LIVEVIEW_MEDIA_WEBHOOK_SECRET:}
+      webhook-allowed-ips: ${LIVEVIEW_MEDIA_WEBHOOK_ALLOWED_IPS:127.0.0.1,::1}
+      gateway-allowed-cidrs: ${LIVEVIEW_GATEWAY_ALLOWED_CIDRS:}
+      ice:
+        stun-urls: ${LIVEVIEW_ICE_STUN_URLS:}
+        turn-urls: ${LIVEVIEW_ICE_TURN_URLS:}
+        turn-secret: ${LIVEVIEW_ICE_TURN_SECRET:}
   rate-limits:
     login-per-ip: 30
     login-per-email: 8            # per account, from one address

@@ -39,6 +39,24 @@ public final class TestLiveViewApplication {
         // a fixed, obviously fake camera key (bytes 0..31) so the admin camera screens can store credentials locally.
         // Streaming itself stays off (liveview.streaming.enabled defaults to false). Never a real key.
         System.setProperty("liveview.streaming.camera-keys.1", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+        // Optional (-Dliveview.test.streaming=true): switch live streaming ON against an in-process FAKE media server, for the
+        // frontend's live-view tests. The public stream addresses point at a closed port on purpose, so no video can ever
+        // play here: the screens show their "could not play" states. Never used by the default run.
+        // With -Dliveview.test.real-media=true the media settings are NOT faked: pass -Dliveview.streaming.media.* yourself to
+        // point the backend at a real MediaMTX running on this machine (see tools/cctv-local-test).
+        if ("true".equals(System.getProperty("liveview.test.streaming"))) {
+            boolean real = "true".equals(System.getProperty("liveview.test.real-media"));
+            System.setProperty("liveview.streaming.enabled", "true");
+            if (!real) {
+                com.opalzora.liveview.support.FakeMediaMtx media = new com.opalzora.liveview.support.FakeMediaMtx();
+                System.setProperty("liveview.streaming.media.api-url", media.baseUrl());
+                System.setProperty("liveview.streaming.media.api-user", "local-test-service");
+                System.setProperty("liveview.streaming.media.api-password", "local-test-only-api-password");
+                System.setProperty("liveview.streaming.media.whep-base-url", "http://127.0.0.1:9");
+                System.setProperty("liveview.streaming.media.hls-base-url", "http://127.0.0.1:9");
+                System.setProperty("liveview.streaming.media.webhook-secret", "local-test-only-webhook-secret-0123456789abcdef");
+            }
+        }
         // generous limits so repeated end-to-end runs do not trip the sign-in rate limiter
         System.setProperty("liveview.rate-limits.login-per-email", "500");
         System.setProperty("liveview.rate-limits.login-per-email-global", "1000");

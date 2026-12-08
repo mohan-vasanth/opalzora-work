@@ -459,6 +459,48 @@ export function TestResultModal({ camera, result, onClose }: { camera: AdminCame
   );
 }
 
+// ------------------------------------------------------------------ gateway agent token (shown once)
+
+/**
+ * Shows a gateway's agent token exactly once. The value lives only in the parent's React state: it is never written to
+ * browser storage, the URL or the console, and it is gone when this dialog is closed.
+ */
+export function AgentTokenDialog({ gatewayName, token, onClose }: { gatewayName: string; token: string; onClose(): void }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+    } catch {
+      toast.info('Copy is not available here. Select the token and copy it manually.');
+    }
+  };
+  return (
+    <Modal
+      title="Gateway agent token"
+      onClose={onClose}
+      closeOnBackdrop={false}
+      footer={
+        <button className="ad-btn" data-autofocus onClick={onClose}>
+          I have saved it
+        </button>
+      }
+    >
+      <p style={{ lineHeight: 1.55 }}>
+        Put this token in the agent configuration of <b>{gatewayName}</b>. <b>It is shown only once</b> and cannot be viewed again. Any token issued
+        earlier for this gateway has stopped working.
+      </p>
+      <div className="ad-secret" data-testid="agent-token" style={{ margin: '14px 0', fontSize: 16 }}>
+        {token}
+      </div>
+      <button className="ad-btn ghost" onClick={copy}>
+        <Icon name="check" /> {copied ? 'Copied' : 'Copy token'}
+      </button>
+    </Modal>
+  );
+}
+
 // ------------------------------------------------------------------ sites and gateways
 
 export function SiteFormModal({ site, onClose, onSaved }: { site?: CameraSite; onClose(): void; onSaved(s: CameraSite): void }) {

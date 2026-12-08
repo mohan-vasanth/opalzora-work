@@ -1,5 +1,8 @@
 package com.opalzora.liveview.config;
 
+import com.opalzora.liveview.camera.gateway.GatewayAgentService;
+import com.opalzora.liveview.camera.gateway.GatewayAuthFilter;
+import com.opalzora.liveview.camera.media.MediaProperties;
 import com.opalzora.liveview.security.CookieJwtAuthenticationFilter;
 import com.opalzora.liveview.security.PasswordChangeRequiredFilter;
 import com.opalzora.liveview.security.ProfileJwtConverter;
@@ -46,7 +49,9 @@ public class SecurityConfig {
             JwtDecoder jwtDecoder,
             ProfileJwtConverter profileConverter,
             SecurityErrorWriter errors,
-            AppProperties props) throws Exception {
+            AppProperties props,
+            GatewayAgentService gatewayAgents,
+            MediaProperties media) throws Exception {
         CorsConfigurationSource cors = corsConfigurationSource(props);
 
         // CSRF: double-submit cookie for the SPA. XSRF-TOKEN is readable by the app's JavaScript (same origin
@@ -55,7 +60,16 @@ public class SecurityConfig {
         csrfRepo.setCookieCustomizer(c -> c.secure(props.cookies().secure()).sameSite("Strict").path("/"));
 
         http
-                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfRepo))
+                // No session authentication strategy: Spring's default one (CsrfAuthenticationStrategy) replaces the CSRF token on
+                // EVERY authenticated request in a stateless setup like this one, because no request ever finds an authentication
+                // already stored. Two overlapping requests then raced (header from the old cookie, cookie already replaced) and the
+                // second write failed with CSRF_INVALID. There is no server session to fixate here and sign-in is not done by a
+                // Spring authentication filter, so the token stays the same for the whole browser session; the CSRF check itself
+                // (header must equal cookie) is unchanged.
+                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfRepo)
+                        .sessionAuthenticationStrategy((authentication, request, response) -> { })
+                        // Machine endpoints carry no cookie, so CSRF does not apply; each has its own authentication (see below).
+                        .ignoringRequestMatchers("/internal/mediamtx/auth", "/api/gateway/**"))
                 .cors(c -> c.configurationSource(cors))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -64,12 +78,17 @@ public class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 // Cookie token authentication (see CookieJwtAuthenticationFilter for why this is not oauth2ResourceServer()).
                 .addFilterBefore(new CookieJwtAuthenticationFilter(jwtDecoder, profileConverter, errors), AnonymousAuthenticationFilter.class)
+                // Site gateways: bearer agent token, /api/gateway/** only, grants ROLE_GATEWAY and nothing else.
+                .addFilterBefore(new GatewayAuthFilter(gatewayAgents, media), CookieJwtAuthenticationFilter.class)
                 .exceptionHandling(e -> e.authenticationEntryPoint(errors).accessDeniedHandler(errors))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                        // MediaMTX's authentication webhook: checks the caller's address and a secret itself (MediaAuthController).
+                        .requestMatchers(HttpMethod.POST, "/internal/mediamtx/auth").permitAll()
+                        .requestMatchers("/api/gateway/**").hasRole("GATEWAY")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())

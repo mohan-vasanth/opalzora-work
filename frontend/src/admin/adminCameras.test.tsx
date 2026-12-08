@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/errors';
-import { adminCamera, cameraGateway, cameraSite, makeAdminApi } from '../test/fakeAdminApi';
+import { adminCamera, AGENT_TOKEN, cameraGateway, cameraSite, makeAdminApi } from '../test/fakeAdminApi';
 import { renderAdminAt, userOf } from '../test/renderAdmin';
 
 const SECRET = 'rtsp://viewer:Zq7-Distinct-Passw0rd@192.168.1.64:554/Streaming/Channels/102';
@@ -58,6 +58,14 @@ describe('states and notices', () => {
     await openPage(api);
     expect(await screen.findByText('Live streaming is not switched on yet.')).toBeInTheDocument();
     expect(screen.getByText('Credential storage is not configured on the server.')).toBeInTheDocument();
+  });
+
+  it('explains that customers cannot see any camera while streaming is off', async () => {
+    await openPage();
+    const note = (await screen.findByText('Live streaming is not switched on yet.')).closest('p')!;
+    expect(note).toHaveTextContent('Customers cannot see any camera while it is off.');
+    expect(note).toHaveTextContent('they appear in the customer’s Live View once streaming is switched on');
+    expect(note).not.toHaveTextContent('video stays unavailable');
   });
 
   it('shows no warning when everything is configured', async () => {
@@ -166,15 +174,28 @@ describe('add and edit a camera', () => {
 });
 
 describe('enable, disable and move', () => {
-  it('asks before enabling, explains what the customer will see, and enables on confirm', async () => {
-    const { api, user } = await openPage();
+  it('while streaming is off, asks before enabling, says the customer will not see it yet, and enables on confirm', async () => {
+    const { api, user } = await openPage(); // the default fake reports streaming off
+    await screen.findByText('Live streaming is not switched on yet.');
     await user.click(screen.getByRole('button', { name: 'Enable Back yard' }));
     const dialog = screen.getByRole('dialog', { name: 'Enable Back yard?' });
-    expect(dialog).toHaveTextContent('Priya Raman will see Back yard in the Live View of Raman Residence');
+    expect(dialog).toHaveTextContent('Live streaming is off, so Priya Raman will not see Back yard yet.');
+    expect(dialog).toHaveTextContent('appears in the Live View of Raman Residence once streaming is switched on');
     expect(api.setCameraActive).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole('button', { name: 'Enable camera' }));
     await waitFor(() => expect(api.setCameraActive).toHaveBeenCalledWith('cam-2', true));
     expect(await screen.findByText('Back yard enabled.')).toBeInTheDocument();
+  });
+
+  it('while streaming is on, says the customer will see the camera', async () => {
+    const api = makeAdminApi({ getCameraSettings: async () => ({ streamingEnabled: true, credentialStorageConfigured: true }) });
+    const { user } = await openPage(api);
+    await waitFor(() => expect(api.getCameraSettings).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText('Live streaming is not switched on yet.')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Enable Back yard' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enable Back yard?' });
+    expect(dialog).toHaveTextContent('Priya Raman will see Back yard in the Live View of Raman Residence.');
+    expect(dialog).not.toHaveTextContent('will not see');
   });
 
   it('does nothing when the confirmation is cancelled', async () => {
@@ -416,5 +437,55 @@ describe('sites and gateways', () => {
     const api = makeAdminApi({ listCameraSites: async () => [cameraSite({ active: false })], listCameraGateways: async () => [cameraGateway()] });
     await openSites(api);
     expect(screen.getByRole('button', { name: 'Add gateway to Hyderabad Plot 12' })).toBeDisabled();
+  });
+});
+
+describe('gateway agent token', () => {
+  const openSites = async (api = makeAdminApi()) => {
+    const ctx = await openPage(api);
+    await ctx.user.click(screen.getByRole('tab', { name: /Sites/ }));
+    expect(await screen.findByRole('table', { name: 'Gateways' })).toBeInTheDocument();
+    return ctx;
+  };
+
+  it('asks before generating, because the old token stops working, and does nothing if cancelled', async () => {
+    const { api, user } = await openSites();
+    await user.click(screen.getByRole('button', { name: 'Agent token for Mini PC 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Generate a new agent token for Mini PC 1?' });
+    expect(dialog).toHaveTextContent('stops working immediately');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.issueGatewayToken).not.toHaveBeenCalled();
+  });
+
+  it('shows the new token once, keeps it out of storage and the console, and forgets it when closed', async () => {
+    const log = vi.spyOn(console, 'log');
+    const { api, user } = await openSites();
+    await user.click(screen.getByRole('button', { name: 'Agent token for Mini PC 1' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Generate token' }));
+    await waitFor(() => expect(api.issueGatewayToken).toHaveBeenCalledWith('g-1'));
+    const token = await screen.findByTestId('agent-token');
+    expect(token).toHaveTextContent(AGENT_TOKEN);
+    expect(screen.getByText(/shown only once/)).toBeInTheDocument();
+    expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain(AGENT_TOKEN);
+
+    await user.click(screen.getByRole('button', { name: 'I have saved it' }));
+    await waitFor(() => expect(screen.queryByTestId('agent-token')).not.toBeInTheDocument());
+    expect(document.body.textContent).not.toContain(AGENT_TOKEN);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(AGENT_TOKEN);
+  });
+
+  it('cannot be generated for a revoked gateway', async () => {
+    await openSites();
+    expect(screen.getByRole('button', { name: 'Agent token for Mini PC 2' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Agent token for Mini PC 1' })).toBeEnabled();
+  });
+
+  it('tells the admin when the server refuses, without showing a token', async () => {
+    const issueGatewayToken = vi.fn().mockRejectedValue(new ApiError('CONFLICT', 'A revoked gateway cannot receive a token.', 409));
+    const { user } = await openSites(makeAdminApi({ issueGatewayToken }));
+    await user.click(screen.getByRole('button', { name: 'Agent token for Mini PC 1' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Generate token' }));
+    expect(await screen.findByText('A revoked gateway cannot receive a token.')).toBeInTheDocument();
+    expect(screen.queryByTestId('agent-token')).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,30 @@
+# LOCAL TEST ONLY. Stands in for the relay on a site gateway ("edge"). The gateway agent adds one on-demand path per camera
+# through the API below (the camera address, with its credentials, is only ever in this process's memory). The central
+# server pulls from the RTSP port. Both listen on this machine only.
+logLevel: info
+metrics: no
+pprof: no
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+playback: no
+moq: no
+
+rtsp: yes
+rtspAddress: 127.0.0.1:18555
+rtspTransports: [tcp]
+
+api: yes
+apiAddress: 127.0.0.1:19997
+
+authMethod: internal
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: read
+      - action: api
+
+paths: {}

@@ -302,7 +302,7 @@ class CameraAdminTest extends IntegrationTestBase {
     // ------------------------------------------------------------------ enable and disable
 
     @Test
-    void enablingNeedsACompleteSetupAndDisablingHidesTheCameraFromTheCustomer() {
+    void enablingNeedsACompleteSetupAndWhileStreamingIsOffTheCustomerNeverSeesTheCamera() {
         TestHttp admin = admin();
         TestHttp customer = signedIn("customer.a@opalzora.test");
         String site = site(admin, "Site A");
@@ -324,9 +324,10 @@ class CameraAdminTest extends IntegrationTestBase {
         assertThat(on.status()).isEqualTo(200);
         assertThat(on.at("data.active")).isEqualTo(true);
         assertThat(on.at("data.setup.complete")).isEqualTo(true);
-        List<Map<String, Object>> visible = rows(customer.get("/api/projects/" + PROJECT_A1 + "/cameras"), "data");
-        assertThat(visible).hasSize(1);
-        assertThat(visible.get(0)).containsOnlyKeys("id", "cameraIdentifier", "cameraName", "position", "isTestSource");
+        // streaming is off in this test context, so an enabled camera is still hidden from the customer
+        // (the visible-when-streaming-is-on behaviour is covered by CameraListStreamingOnTest)
+        assertThat(rows(customer.get("/api/projects/" + PROJECT_A1 + "/cameras"), "data")).isEmpty();
+        assertThat(customer.get("/api/projects/" + PROJECT_A1 + "/summary").at("data.cameraCount")).isEqualTo(0);
 
         TestHttp.Res off = status(admin, cam, false);
         assertThat(off.at("data.active")).isEqualTo(false);
@@ -377,9 +378,9 @@ class CameraAdminTest extends IntegrationTestBase {
         String cam = camera(admin, PROJECT_A1, body);
         assertThat(admin.get("/api/admin/cameras/" + cam).at("data.setup.complete")).isEqualTo(true);
         assertThat(status(admin, cam, true).status()).isEqualTo(200);
-        List<Map<String, Object>> visible = rows(signedIn("customer.a@opalzora.test").get("/api/projects/" + PROJECT_A1 + "/cameras"), "data");
-        assertThat(visible).hasSize(1);
-        assertThat(visible.get(0)).containsEntry("isTestSource", true);
+        assertThat(admin.get("/api/admin/cameras/" + cam).at("data.active")).isEqualTo(true);
+        // hidden from the customer while streaming is off (visible once it is on: see CameraListStreamingOnTest)
+        assertThat(rows(signedIn("customer.a@opalzora.test").get("/api/projects/" + PROJECT_A1 + "/cameras"), "data")).isEmpty();
     }
 
     // ------------------------------------------------------------------ edit
@@ -632,8 +633,7 @@ class CameraAdminTest extends IntegrationTestBase {
     // ------------------------------------------------------------------ the customer's own list is unchanged
 
     @Test
-    @SuppressWarnings("unchecked")
-    void theCustomerCameraListKeepsItsShapeAndIsolation() {
+    void theCustomerCameraListStaysEmptyAndIsolatedWhileStreamingIsOff() {
         TestHttp admin = admin();
         String enabled = readyCamera(admin, PROJECT_A1, "CAM 01");
         status(admin, enabled, true);
@@ -642,9 +642,9 @@ class CameraAdminTest extends IntegrationTestBase {
 
         TestHttp a = signedIn("customer.a@opalzora.test");
         TestHttp.Res r = a.get("/api/projects/" + PROJECT_A1 + "/cameras");
-        List<Map<String, Object>> cams = (List<Map<String, Object>>) r.at("data");
-        assertThat(cams).hasSize(1);
-        assertThat(cams.get(0)).containsOnlyKeys("id", "cameraIdentifier", "cameraName", "position", "isTestSource");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(rows(r, "data")).as("streaming is off in this context").isEmpty();
+        assertThat(a.get("/api/projects/" + PROJECT_A1 + "/summary").at("data.cameraCount")).isEqualTo(0);
         assertThat(r.raw()).doesNotContain(path).doesNotContain("gateway", "rtsp", PW);
         // customer B cannot see project A's cameras, and the admin screens stay closed to customers
         assertThat(signedIn("customer.b@opalzora.test").get("/api/projects/" + PROJECT_A1 + "/cameras").status()).isEqualTo(404);

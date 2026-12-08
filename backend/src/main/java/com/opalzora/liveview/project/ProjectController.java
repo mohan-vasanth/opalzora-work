@@ -1,5 +1,6 @@
 package com.opalzora.liveview.project;
 
+import com.opalzora.liveview.camera.stream.CameraStatusService;
 import com.opalzora.liveview.common.ApiResponse;
 import com.opalzora.liveview.project.ProjectDtos.HomeSummary;
 import com.opalzora.liveview.project.ProjectDtos.Project;
@@ -27,11 +28,13 @@ public class ProjectController {
     private final ProjectRepository projects;
     private final ProjectAccessService access;
     private final SettingsService settings;
+    private final CameraStatusService cameraStatus;
 
-    public ProjectController(ProjectRepository projects, ProjectAccessService access, SettingsService settings) {
+    public ProjectController(ProjectRepository projects, ProjectAccessService access, SettingsService settings, CameraStatusService cameraStatus) {
         this.projects = projects;
         this.access = access;
         this.settings = settings;
+        this.cameraStatus = cameraStatus;
     }
 
     @GetMapping
@@ -58,7 +61,7 @@ public class ProjectController {
                 projects.stages(projectId),
                 settings.contact(),
                 projects.activeCameraCount(projectId),
-                null,
+                cameraStatus.firstStatus(p), // null while streaming is off or the project has no enabled camera
                 projects.latestPhotoDay(projectId).orElse(null),
                 projects.latestReport(projectId).orElse(null),
                 projects.latestInspection(projectId).orElse(null),

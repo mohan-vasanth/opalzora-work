@@ -442,7 +442,7 @@ export const demoApi: LiveViewApi = {
     return delay(status);
   },
 
-  async getStream(projectId, cameraId) {
+  async createStreamSession(projectId, cameraId) {
     const d = requireProject(projectId);
     const cam = d.cameras.find((c) => c.id === cameraId);
     if (!cam) throw new ApiError('NOT_FOUND', 'Not found', 404);
@@ -452,5 +452,13 @@ export const demoApi: LiveViewApi = {
     }
     if (cam.state !== 'READY' || !cam.isTestSource) throw new ApiError('CAMERA_UNAVAILABLE', 'Camera offline', 503);
     return delay({ kind: 'test-pattern' as const, isTestSource: true as const, expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() });
+  },
+
+  async endStreamSession() {
+    return delay(undefined);
+  },
+
+  async reportStreamEvent() {
+    return delay(undefined);
   },
 };

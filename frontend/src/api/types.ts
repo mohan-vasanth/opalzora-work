@@ -137,10 +137,38 @@ export interface CameraStatus {
   checkedAt: string; // ISO timestamp
 }
 
-/** Returned by the stream endpoint only when the backend authorises viewing right now. */
-export type StreamGrant =
-  | { kind: 'hls'; url: string; expiresAt: string; isTestSource: boolean }
-  | { kind: 'test-pattern'; expiresAt: string; isTestSource: true };
+export interface IceServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+/**
+ * A live-view session the backend authorised right now. The token starts the media session once (it is short-lived, and
+ * only ever sent to the media server in an Authorization header); it must never be stored, logged or shown.
+ */
+export interface LiveSession {
+  sessionId: string;
+  quality: 'SUB' | 'MAIN';
+  path: string;
+  whepUrl: string;
+  hlsUrl: string;
+  token: string;
+  iceServers: IceServer[];
+  tokenExpiresAt: string;
+  sessionEndsAt: string;
+  isTestSource: boolean;
+}
+
+/** `live` comes from the backend; `test-pattern` exists only in demo builds. */
+export type StreamGrant = ({ kind: 'live' } & LiveSession) | { kind: 'test-pattern'; expiresAt: string; isTestSource: true };
+
+/** What the player reports about a session once it knows how it went. */
+export interface StreamEvent {
+  outcome: 'STARTED' | 'FAILED' | 'FALLBACK';
+  protocol: 'WEBRTC' | 'HLS';
+  startupMs?: number;
+}
 
 export interface LiveViewApi {
   readonly isDemo: boolean;
@@ -160,5 +188,8 @@ export interface LiveViewApi {
   listInspections(projectId: string): Promise<Inspection[]>;
   listCameras(projectId: string): Promise<Camera[]>;
   getCameraStatus(projectId: string, cameraId: string): Promise<CameraStatus>;
-  getStream(projectId: string, cameraId: string): Promise<StreamGrant>;
+  createStreamSession(projectId: string, cameraId: string, quality?: 'SUB' | 'MAIN'): Promise<StreamGrant>;
+  /** `keepalive` lets the request outlive the page (used when the page is being closed or reloaded). */
+  endStreamSession(projectId: string, cameraId: string, sessionId: string, opts?: { keepalive?: boolean }): Promise<void>;
+  reportStreamEvent(projectId: string, cameraId: string, sessionId: string, event: StreamEvent): Promise<void>;
 }

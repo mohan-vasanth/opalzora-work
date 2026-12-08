@@ -12,6 +12,13 @@ async function signIn(page: Page, email: string) {
   await expect(page.getByText('MY HOME')).toBeVisible();
 }
 
+/** For each gallery image: has the browser finished loading it as a real picture, and from which address. */
+async function imageState(page: Page) {
+  return page.locator('.photo img').evaluateAll((imgs) =>
+    (imgs as HTMLImageElement[]).map((i) => ({ ok: i.complete && i.naturalWidth > 0, src: i.src })),
+  );
+}
+
 test.describe('Phase 4F — frontend consumes the new endpoints', () => {
   test('Photos: real photographs load from short-lived signed URLs, with the stage filter', async ({ page }) => {
     await signIn(page, 'customer.a@opalzora.test');
@@ -20,12 +27,12 @@ test.describe('Phase 4F — frontend consumes the new endpoints', () => {
     await expect(page.getByText('Bricks at site (test)')).toBeVisible();
     await expect(page.getByText('2 photographs')).toBeVisible();
 
-    const loaded = await page.locator('.photo img').evaluateAll((imgs) =>
-      (imgs as HTMLImageElement[]).map((i) => ({ ok: i.complete && i.naturalWidth > 0, src: i.src })),
-    );
+    // The cards (captions) appear before the browser has finished fetching the images, so poll until both have really
+    // loaded instead of reading the state once. A broken image or a missing card never becomes [true, true] and fails.
+    await expect.poll(async () => (await imageState(page)).map((i) => i.ok), { message: 'both photographs should load', timeout: 10_000 }).toEqual([true, true]);
+    const loaded = await imageState(page);
     expect(loaded).toHaveLength(2);
     for (const i of loaded) {
-      expect(i.ok, `image did not load: ${i.src}`).toBe(true);
       expect(i.src).toContain('/object/sign/project-photos/');
       expect(i.src).not.toContain('/object/public/');
     }
@@ -47,10 +54,8 @@ test.describe('Phase 4F — frontend consumes the new endpoints', () => {
     await page.getByRole('button', { name: 'Reload photos' }).first().click();
     await expect(page.getByText('This link has expired.')).toHaveCount(0);
     await expect(page.getByText('2 photographs')).toBeVisible();
-    const loaded = await page.locator('.photo img').evaluateAll((imgs) =>
-      (imgs as HTMLImageElement[]).map((i) => i.complete && i.naturalWidth > 0),
-    );
-    expect(loaded).toEqual([true, true]);
+    // The fresh cards are mounted before their images finish loading, so poll rather than read the state once.
+    await expect.poll(async () => (await imageState(page)).map((i) => i.ok), { message: 'both photographs should load after the reload', timeout: 10_000 }).toEqual([true, true]);
   });
 
   test('Reports: the daily report shows work, progress and the project timeline number', async ({ page }) => {

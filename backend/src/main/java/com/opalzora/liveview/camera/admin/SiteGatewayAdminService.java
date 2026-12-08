@@ -2,6 +2,9 @@ package com.opalzora.liveview.camera.admin;
 
 import com.opalzora.liveview.audit.AuditAction;
 import com.opalzora.liveview.audit.AuditService;
+import com.opalzora.liveview.camera.media.PathSyncService;
+import com.opalzora.liveview.camera.stream.CameraStreamRepository;
+import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.camera.admin.AdminCameraDtos.Gateway;
 import com.opalzora.liveview.camera.admin.AdminCameraDtos.GatewayRequest;
 import com.opalzora.liveview.camera.admin.AdminCameraDtos.Site;
@@ -34,14 +37,21 @@ public class SiteGatewayAdminService {
     private final CameraAdminRepository cameras;
     private final AuditService audit;
     private final RateLimiter limiter;
+    private final StreamRevocationService revocation;
+    private final PathSyncService paths;
+    private final CameraStreamRepository cameraFacts;
 
     public SiteGatewayAdminService(SiteRepository sites, GatewayRepository gateways, CameraAdminRepository cameras,
-                                   AuditService audit, RateLimiter limiter) {
+                                   AuditService audit, RateLimiter limiter, StreamRevocationService revocation, PathSyncService paths,
+                                   CameraStreamRepository cameraFacts) {
         this.sites = sites;
         this.gateways = gateways;
         this.cameras = cameras;
         this.audit = audit;
         this.limiter = limiter;
+        this.revocation = revocation;
+        this.paths = paths;
+        this.cameraFacts = cameraFacts;
     }
 
     // ------------------------------------------------------------------ sites
@@ -106,6 +116,7 @@ public class SiteGatewayAdminService {
         if ("REVOKED".equals(before.status())) throw ApiException.conflict(null, "A revoked gateway cannot be changed.");
         validate(r, before.siteId(), id);
         gateways.update(id, r.name(), r.tunnelIp(), r.wgPublicKey());
+        paths.syncGatewayAfterCommit(id); // the relay address of its cameras may have changed
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.GATEWAY_UPDATED, "site_gateway", id.toString(), null,
                 Map.of("siteId", before.siteId().toString(), "hasWireGuardKey", r.wgPublicKey() != null), ip));
         return getGateway(id);
@@ -122,6 +133,9 @@ public class SiteGatewayAdminService {
         if ("REVOKED".equals(before.status())) return before;
         gateways.revoke(id);
         List<UUID> disabled = cameras.disableCamerasOfGateway(id);
+        // every camera of the gateway (enabled or not) loses its live views and its media paths
+        for (var f : cameraFacts.allOfGateway(id)) revocation.revokeCamera(f.id(), "GATEWAY_REVOKED");
+        paths.syncGatewayAfterCommit(id);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.GATEWAY_REVOKED, "site_gateway", id.toString(), null,
                 Map.of("siteId", before.siteId().toString(), "camerasDisabled", disabled.size()), ip));
         for (UUID cameraId : disabled) {

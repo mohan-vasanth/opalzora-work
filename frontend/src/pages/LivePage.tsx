@@ -10,7 +10,7 @@ import { useAsync } from '../lib/useAsync';
 const STATUS_POLL_MS = 30_000;
 
 function statusText(st: CameraStatus | undefined, phase: PlayerPhase | null, isTest: boolean): string {
-  if (!st) return 'Checking…';
+  if (!st) return phase === 'status-error' ? 'Status unavailable' : 'Checking…';
   if (!st.withinViewingHours) return 'Outside viewing hours';
   switch (phase) {
     case 'playing':
@@ -24,6 +24,10 @@ function statusText(st: CameraStatus | undefined, phase: PlayerPhase | null, isT
       return 'Not set up yet';
     case 'unavailable':
       return 'Offline';
+    case 'status-error':
+      return 'Status unavailable';
+    case 'busy':
+      return 'Too many live views open';
     case 'error':
       return 'Stream error';
     default:
@@ -50,9 +54,14 @@ export function LivePage() {
     return () => window.clearInterval(t);
   }, [reload]);
 
+  // Keep the last good answer for this camera, so one failed 30-second check does not tear down a stream that is playing.
+  const [kept, setKept] = useState<CameraStatus | undefined>();
+  if (status.data && kept !== status.data) setKept(status.data);
+  const st = status.data ?? (kept && kept.cameraId === camera?.id ? kept : undefined);
+  const statusFailed = status.status === 'error' && !st;
+
   const [phase, setPhase] = useState<{ phase: PlayerPhase; test: boolean } | null>(null);
   const onPhase = useCallback((p: PlayerPhase, test: boolean) => setPhase({ phase: p, test }), []);
-  const st = status.data;
 
   return (
     <section className="wrap" data-view="live">
@@ -68,7 +77,16 @@ export function LivePage() {
       {camera && (
         <div className="live-grid">
           <div>
-            <LivePlayer api={api} projectId={project.id} camera={camera} status={st} tz={project.timezone} onPhase={onPhase} />
+            <LivePlayer
+              api={api}
+              projectId={project.id}
+              camera={camera}
+              status={st}
+              statusFailed={statusFailed}
+              onRetryStatus={reload}
+              tz={project.timezone}
+              onPhase={onPhase}
+            />
             <p className="note" style={{ textAlign: 'left' }}>
               {camera.isTestSource
                 ? `${camera.cameraIdentifier} is a test video used during development. It is not a CCTV camera.`

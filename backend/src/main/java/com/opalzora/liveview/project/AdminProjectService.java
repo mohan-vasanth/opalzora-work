@@ -2,6 +2,7 @@ package com.opalzora.liveview.project;
 
 import com.opalzora.liveview.audit.AuditAction;
 import com.opalzora.liveview.audit.AuditService;
+import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.common.ApiException;
 import com.opalzora.liveview.project.AdminProjectDtos.AdminProject;
 import com.opalzora.liveview.project.AdminProjectDtos.Page;
@@ -30,12 +31,15 @@ public class AdminProjectService {
     private final ProjectRepository reads;
     private final AuditService audit;
     private final Clock clock;
+    private final StreamRevocationService streams;
 
-    public AdminProjectService(AdminProjectRepository projects, ProjectRepository reads, AuditService audit, Clock clock) {
+    public AdminProjectService(AdminProjectRepository projects, ProjectRepository reads, AuditService audit, Clock clock,
+                               StreamRevocationService streams) {
         this.projects = projects;
         this.reads = reads;
         this.audit = audit;
         this.clock = clock;
+        this.streams = streams;
     }
 
     public Page list(String q, UUID customerId, String status, int page, int size) {
@@ -67,6 +71,7 @@ public class AdminProjectService {
         boolean reassigned = !currentCustomer.equals(r.customerId());
         if (reassigned) requireActiveCustomer(r.customerId()); // an unchanged owner may be inactive; a new owner must be active
         projects.update(id, r, d);
+        if (reassigned) streams.revokeProject(id, "PROJECT_REASSIGNED"); // the previous owner's live views end now
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.PROJECT_UPDATED, "project", id.toString(), id,
                 reassigned ? Map.of("reassignedTo", r.customerId().toString()) : Map.of(), ip));
         return get(id);

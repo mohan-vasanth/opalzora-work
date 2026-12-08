@@ -13,6 +13,9 @@ export const project = (over: Partial<AdminProject> = {}): AdminProject => ({
   progressPercentage: 24, viewingHours: { start: '09:00', end: '17:00', timezone: 'Asia/Kolkata' }, createdAt: '2026-12-01T05:00:00Z', ...over,
 });
 
+/** A made-up agent token for tests. */
+export const AGENT_TOKEN = 'lvgw_TestOnlyAgentTokenNotARealOne0123456789abc';
+
 export const cameraSite = (over: Partial<CameraSite> = {}): CameraSite => ({
   id: 's-1', name: 'Hyderabad Plot 12', location: 'Gachibowli', connectionType: 'BROADBAND', active: true, gatewayCount: 1, cameraCount: 2,
   createdAt: '2026-12-01T05:00:00Z', ...over,
@@ -94,6 +97,7 @@ export function makeAdminApi(over: Partial<AdminApi> = {}): AdminApi & { [K in k
     registerCameraGateway: async (siteId, i) => cameraGateway({ id: 'g-new', siteId, name: i.name, tunnelIp: i.tunnelIp, wgPublicKey: i.wgPublicKey }),
     updateCameraGateway: async (id, i) => cameraGateway({ id, name: i.name, tunnelIp: i.tunnelIp, wgPublicKey: i.wgPublicKey }),
     revokeCameraGateway: async (id) => cameraGateway({ id, status: 'REVOKED' }),
+    issueGatewayToken: async () => ({ token: AGENT_TOKEN }),
   };
   const merged = { ...base, ...over } as AdminApi;
   const spies = Object.fromEntries(Object.entries(merged).map(([k, fn]) => [k, vi.fn(fn as never)]));

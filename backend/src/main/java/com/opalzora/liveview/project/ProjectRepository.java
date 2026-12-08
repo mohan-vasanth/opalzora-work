@@ -1,5 +1,6 @@
 package com.opalzora.liveview.project;
 
+import com.opalzora.liveview.camera.StreamingProperties;
 import com.opalzora.liveview.project.ProjectDtos.LatestInspection;
 import com.opalzora.liveview.project.ProjectDtos.LatestPhotoDay;
 import com.opalzora.liveview.project.ProjectDtos.LatestReport;
@@ -36,9 +37,11 @@ public class ProjectRepository {
             """;
 
     private final JdbcClient jdbc;
+    private final StreamingProperties streaming;
 
-    public ProjectRepository(JdbcClient jdbc) {
+    public ProjectRepository(JdbcClient jdbc, StreamingProperties streaming) {
         this.jdbc = jdbc;
+        this.streaming = streaming;
     }
 
     public List<ProjectListItem> listForCustomer(UUID customerId) {
@@ -81,9 +84,13 @@ public class ProjectRepository {
                 .list();
     }
 
+    /**
+     * Cameras a customer can see. Same rule as the camera list (CameraController): enabled by an admin AND live
+     * streaming switched on. While streaming is off the count is 0, so Home never claims a camera that Live cannot show.
+     */
     public int activeCameraCount(UUID projectId) {
-        Integer n = jdbc.sql("select count(*)::int from liveview.cameras where project_id = :pid and is_active")
-                .param("pid", projectId).query(Integer.class).single();
+        Integer n = jdbc.sql("select count(*)::int from liveview.cameras where project_id = :pid and is_active and :streaming")
+                .param("pid", projectId).param("streaming", streaming.enabled()).query(Integer.class).single();
         return n == null ? 0 : n;
     }
 

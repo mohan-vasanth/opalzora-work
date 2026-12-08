@@ -1,6 +1,7 @@
 package com.opalzora.liveview.camera.admin;
 
 import com.opalzora.liveview.camera.admin.AdminCameraDtos.Gateway;
+import com.opalzora.liveview.camera.gateway.GatewayAgentService;
 import com.opalzora.liveview.common.ApiResponse;
 import com.opalzora.liveview.security.LiveViewPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,10 +25,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/camera-gateways")
 public class AdminGatewayController {
 
-    private final SiteGatewayAdminService service;
+    /** The agent token, shown once. */
+    public record TokenResponse(String token) {
+        @Override
+        public String toString() {
+            return "TokenResponse[token=<redacted>]";
+        }
+    }
 
-    public AdminGatewayController(SiteGatewayAdminService service) {
+    private final SiteGatewayAdminService service;
+    private final GatewayAgentService agents;
+
+    public AdminGatewayController(SiteGatewayAdminService service, GatewayAgentService agents) {
         this.service = service;
+        this.agents = agents;
     }
 
     @GetMapping
@@ -44,6 +55,14 @@ public class AdminGatewayController {
     public ApiResponse<Gateway> update(@AuthenticationPrincipal LiveViewPrincipal admin, @PathVariable UUID id,
                                        @Valid @RequestBody AdminCameraDtos.GatewayRequest body, HttpServletRequest req) {
         return ApiResponse.ok(service.updateGateway(id, body, admin, req.getRemoteAddr()));
+    }
+
+    /** Issues a new agent token (replacing any earlier one). It is returned once and stored only as a hash. */
+    @PostMapping("/{id}/token")
+    public org.springframework.http.ResponseEntity<ApiResponse<TokenResponse>> token(@AuthenticationPrincipal LiveViewPrincipal admin,
+                                                                                       @PathVariable UUID id, HttpServletRequest req) {
+        return org.springframework.http.ResponseEntity.ok().header("Cache-Control", "no-store")
+                .body(ApiResponse.ok(new TokenResponse(agents.issueToken(id, admin, req.getRemoteAddr()))));
     }
 
     @PostMapping("/{id}/revoke")

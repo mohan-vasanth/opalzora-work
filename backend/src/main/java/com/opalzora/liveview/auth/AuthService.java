@@ -7,6 +7,7 @@ import com.opalzora.liveview.auth.idp.IdentityProvider;
 import com.opalzora.liveview.auth.idp.IdentityProvider.SignOutScope;
 import com.opalzora.liveview.auth.idp.IdentityProvider.Tokens;
 import com.opalzora.liveview.auth.idp.IdpException;
+import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.common.ApiException;
 import com.opalzora.liveview.config.AppProperties;
 import com.opalzora.liveview.profile.Profile;
@@ -42,6 +43,7 @@ public class AuthService {
     private final JwtDecoder jwtDecoder;
     private final ProfileRepository profiles;
     private final RevokedSessionRepository revoked;
+    private final StreamRevocationService streams;
     private final AuditService audit;
     private final RateLimiter rateLimiter;
     private final AppProperties.RateLimits limits;
@@ -49,11 +51,12 @@ public class AuthService {
     private final Clock clock;
 
     public AuthService(IdentityProvider idp, JwtDecoder jwtDecoder, ProfileRepository profiles, RevokedSessionRepository revoked,
-                       AuditService audit, RateLimiter rateLimiter, AppProperties props, Clock clock) {
+                       StreamRevocationService streams, AuditService audit, RateLimiter rateLimiter, AppProperties props, Clock clock) {
         this.idp = idp;
         this.jwtDecoder = jwtDecoder;
         this.profiles = profiles;
         this.revoked = revoked;
+        this.streams = streams;
         this.audit = audit;
         this.rateLimiter = rateLimiter;
         this.limits = props.rateLimits();
@@ -168,6 +171,7 @@ public class AuthService {
             // learns about this sign-out (the app's refresh path checks this table).
             revoked.revoke(sessionId, userId, revocationExpiry());
         }
+        endLiveViews(userId, "LOGOUT");
         boolean providerSignedOut = idp.signOut(providerToken, SignOutScope.LOCAL);
         if (!providerSignedOut) {
             log.warn("Identity provider did not confirm sign-out of session {}; it remains revoked in this app", sessionId);
@@ -215,6 +219,7 @@ public class AuthService {
         // the first-login flag is cleared, and the current session is revoked by id.
         profiles.completePasswordChange(user.id(), verificationJwt.getIssuedAt(), null);
         if (user.sessionId() != null) revoked.revoke(user.sessionId(), user.id(), revocationExpiry());
+        endLiveViews(user.id(), "PASSWORD_CHANGED");
 
         // New session with the new password; its own issue time becomes the final cut-off.
         Tokens fresh;
@@ -249,6 +254,19 @@ public class AuthService {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /**
+     * Ends the user's live-view sessions (database revoke, then a disconnect of the media sessions). A failure here must not
+     * block signing out or changing the password, which have already taken effect, but it is logged as an error: until the
+     * stream sessions expire (30 minutes at most) their tokens could still start a picture.
+     */
+    private void endLiveViews(UUID userId, String reason) {
+        try {
+            streams.revokeUser(userId, reason);
+        } catch (RuntimeException e) {
+            log.error("Live-view sessions of user {} could not be revoked after {} ({})", userId, reason, e.getClass().getSimpleName());
+        }
+    }
 
     /** How long a revoked session id is remembered: the longest a session can live (refresh-cookie lifetime). */
     private Instant revocationExpiry() {

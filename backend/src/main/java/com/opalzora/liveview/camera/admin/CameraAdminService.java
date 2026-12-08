@@ -18,6 +18,8 @@ import com.opalzora.liveview.camera.admin.CameraAdminRepository.GatewayState;
 import com.opalzora.liveview.camera.admin.CameraAdminRepository.SiteState;
 import com.opalzora.liveview.camera.crypto.CameraCredentialCipher;
 import com.opalzora.liveview.camera.crypto.CameraKeyring;
+import com.opalzora.liveview.camera.media.PathSyncService;
+import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.common.ApiException;
 import com.opalzora.liveview.common.ErrorCode;
 import com.opalzora.liveview.security.LiveViewPrincipal;
@@ -56,15 +58,20 @@ public class CameraAdminService {
     private final StreamingProperties streaming;
     private final AuditService audit;
     private final RateLimiter limiter;
+    private final StreamRevocationService revocation;
+    private final PathSyncService paths;
 
     public CameraAdminService(CameraAdminRepository repo, CameraCredentialCipher cipher, CameraKeyring keyring,
-                              StreamingProperties streaming, AuditService audit, RateLimiter limiter) {
+                              StreamingProperties streaming, AuditService audit, RateLimiter limiter,
+                              StreamRevocationService revocation, PathSyncService paths) {
         this.repo = repo;
         this.cipher = cipher;
         this.keyring = keyring;
         this.streaming = streaming;
         this.audit = audit;
         this.limiter = limiter;
+        this.revocation = revocation;
+        this.paths = paths;
     }
 
     // ------------------------------------------------------------------ reads
@@ -124,6 +131,10 @@ public class CameraAdminService {
             if (!after.complete()) throw incomplete("This camera is enabled. Disable it before making this change", after);
         }
         repo.update(id, r, position, mainEnabled, testSource);
+        boolean repointed = !Objects.equals(before.site() == null ? null : before.site().id(), r.siteId())
+                || !Objects.equals(before.gateway() == null ? null : before.gateway().id(), r.gatewayId());
+        if (repointed) revocation.revokeCamera(id, "CAMERA_RECONFIGURED");
+        paths.syncAfterCommit(id);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CAMERA_UPDATED, "camera", id.toString(), before.projectId(),
                 Map.of("changed", changedFields(before, r, position, mainEnabled, testSource)), ip));
         return get(id);
@@ -136,6 +147,8 @@ public class CameraAdminService {
         if (before.active() == active) return before;
         if (active && !before.setup().complete()) throw incomplete("This camera is not ready to be enabled", before.setup());
         repo.setActive(id, active);
+        if (!active) revocation.revokeCamera(id, "CAMERA_DISABLED");
+        paths.syncAfterCommit(id);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), active ? AuditAction.CAMERA_ENABLED : AuditAction.CAMERA_DISABLED,
                 "camera", id.toString(), before.projectId(), Map.of(), ip));
         return get(id);
@@ -156,6 +169,8 @@ public class CameraAdminService {
         repo.moveToProject(id, projectId, position);
         boolean disabled = before.active();
         if (disabled) repo.setActive(id, false);
+        revocation.revokeCamera(id, "CAMERA_MOVED");
+        paths.syncAfterCommit(id);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CAMERA_ASSIGNED, "camera", id.toString(), projectId,
                 Map.of("fromProjectId", before.projectId().toString(), "toProjectId", projectId.toString(), "disabled", disabled), ip));
         return get(id);
@@ -177,6 +192,7 @@ public class CameraAdminService {
         String problem = RtspSourceValidator.problem(rtspUrl);
         if (problem != null) throw ApiException.validation("rtspUrl", problem);
         repo.upsertSource(cameraId, kind, cipher.seal(cameraId, kind, rtspUrl), admin.id());
+        paths.syncAfterCommit(cameraId);
         SourceInfo info = repo.sourceInfo(cameraId, kind);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CAMERA_CREDENTIALS_SET, "camera", cameraId.toString(),
                 camera.projectId(), Map.of("kind", kind.name(), "action", "set", "keyVersion", info.keyVersion()), ip));
@@ -193,6 +209,7 @@ public class CameraAdminService {
             throw ApiException.conflict("kind", "This camera is enabled and needs this stream. Disable the camera first.");
         }
         repo.deleteSource(cameraId, kind);
+        paths.syncAfterCommit(cameraId);
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CAMERA_CREDENTIALS_SET, "camera", cameraId.toString(),
                 camera.projectId(), Map.of("kind", kind.name(), "action", "removed"), ip));
         return new SourceResult(kind.name(), false, null, null);

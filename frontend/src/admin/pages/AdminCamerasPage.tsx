@@ -9,6 +9,7 @@ import { Field, Pager, ProjectSelect, Skeleton, useDebounced } from '../ui/Contr
 import { useConfirm, useToast } from '../ui/Feedback';
 import type { AdminCamera, CameraGateway, CameraSite, CameraTestResult } from '../types';
 import {
+  AgentTokenDialog,
   Badge,
   CameraFormModal,
   CONNECTION_LABEL,
@@ -68,7 +69,7 @@ export function AdminCamerasPage() {
       )}
       {settings.status === 'success' && !settings.data?.streamingEnabled && (
         <p className="ad-note" role="note" style={{ marginBottom: 12 }}>
-          <b>Live streaming is not switched on yet.</b> A camera you enable here appears in the customer’s Live View, but video stays unavailable until streaming is turned on.
+          <b>Live streaming is not switched on yet.</b> Customers cannot see any camera while it is off. Cameras you enable here are saved, and they appear in the customer’s Live View once streaming is switched on.
         </p>
       )}
 
@@ -82,7 +83,7 @@ export function AdminCamerasPage() {
       </div>
 
       {tab === 'cameras' ? (
-        <CamerasTab version={version} onChanged={refresh} setDialog={setDialog} />
+        <CamerasTab version={version} onChanged={refresh} setDialog={setDialog} streamingOn={settings.data?.streamingEnabled === true} />
       ) : (
         <SitesTab version={version} onChanged={refresh} setDialog={setDialog} />
       )}
@@ -139,7 +140,7 @@ export function AdminCamerasPage() {
 
 // ------------------------------------------------------------------ cameras tab
 
-function CamerasTab({ version, onChanged, setDialog }: { version: number; onChanged(): void; setDialog(d: Dialog): void }) {
+function CamerasTab({ version, onChanged, setDialog, streamingOn }: { version: number; onChanged(): void; setDialog(d: Dialog): void; streamingOn: boolean }) {
   const api = useAdminApi();
   const toast = useToast();
   const confirm = useConfirm();
@@ -164,9 +165,15 @@ function CamerasTab({ version, onChanged, setDialog }: { version: number; onChan
     const ok = await confirm({
       title: enabling ? `Enable ${c.name}?` : `Disable ${c.name}?`,
       message: enabling ? (
-        <>
-          <b>{c.customerName}</b> will see <b>{c.name}</b> in the Live View of <b>{c.projectName}</b>. Live video stays unavailable until streaming is switched on.
-        </>
+        streamingOn ? (
+          <>
+            <b>{c.customerName}</b> will see <b>{c.name}</b> in the Live View of <b>{c.projectName}</b>.
+          </>
+        ) : (
+          <>
+            Live streaming is off, so <b>{c.customerName}</b> will <b>not</b> see <b>{c.name}</b> yet. It is saved as enabled and appears in the Live View of <b>{c.projectName}</b> once streaming is switched on.
+          </>
+        )
       ) : (
         <>
           <b>{c.customerName}</b> will no longer see <b>{c.name}</b> in <b>{c.projectName}</b>. Its saved settings are kept.
@@ -304,6 +311,22 @@ function SitesTab({ version, onChanged, setDialog }: { version: number; onChange
   const confirm = useConfirm();
   const sites = useAsync(() => api.listCameraSites(), [api, version]);
   const gateways = useAsync(() => api.listCameraGateways(), [api, version]);
+  const [issued, setIssued] = useState<{ gateway: string; token: string } | null>(null);
+
+  const issueToken = async (g: CameraGateway) => {
+    const ok = await confirm({
+      title: `Generate a new agent token for ${g.name}?`,
+      message: <>Any token issued earlier for <b>{g.name}</b> stops working immediately. The new token is shown once.</>,
+      confirmLabel: 'Generate token',
+    });
+    if (!ok) return;
+    try {
+      const { token } = await api.issueGatewayToken(g.id);
+      setIssued({ gateway: g.name, token });
+    } catch (err) {
+      toast.error(friendlyMessage(err));
+    }
+  };
 
   const revoke = async (g: CameraGateway) => {
     const ok = await confirm({
@@ -400,6 +423,7 @@ function SitesTab({ version, onChanged, setDialog }: { version: number; onChange
                   <td>
                     <div className="ad-actions">
                       <button className="ad-btn ghost sm" aria-label={`Edit gateway ${g.name}`} disabled={g.status === 'REVOKED'} onClick={() => setDialog({ kind: 'gateway', site: { id: g.siteId, name: g.siteName }, gateway: g })}>Edit</button>
+                      <button className="ad-btn ghost sm" aria-label={`Agent token for ${g.name}`} disabled={g.status === 'REVOKED'} onClick={() => void issueToken(g)}>Agent token</button>
                       <button className="ad-btn ghost sm" aria-label={`Revoke gateway ${g.name}`} disabled={g.status === 'REVOKED'} onClick={() => void revoke(g)}>Revoke</button>
                     </div>
                   </td>
@@ -409,6 +433,7 @@ function SitesTab({ version, onChanged, setDialog }: { version: number; onChange
           </table>
         </div>
       )}
+      {issued && <AgentTokenDialog gatewayName={issued.gateway} token={issued.token} onClose={() => setIssued(null)} />}
     </div>
   );
 }

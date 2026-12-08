@@ -11,6 +11,7 @@ import type {
   Report,
   ReportListItem,
   Stage,
+  LiveSession,
   StreamGrant,
   User,
 } from './types';
@@ -62,7 +63,7 @@ export function setUnauthorizedListener(fn: UnauthorizedListener | null) {
   onUnauthorized = fn;
 }
 
-async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') {
@@ -78,6 +79,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
       headers,
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
+      // lets the request finish while the page is being unloaded; only ever set for the "viewer left" call
+      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch {
     throw new ApiError('NETWORK', 'Network request failed');
@@ -118,17 +121,17 @@ function refreshSession(): Promise<boolean> {
 }
 
 /** Shared authenticated request (cookie session, CSRF header, refresh-and-retry). The admin API reuses it. */
-export async function request<T>(method: string, path: string, body?: unknown, retry = true): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, retry = true, keepalive = false): Promise<T> {
   try {
-    return await send<T>(method, path, body);
+    return await send<T>(method, path, body, keepalive);
   } catch (e) {
     if (!(e instanceof ApiError) || !retry) throw e;
     if (e.code === 'CSRF_INVALID') {
       await send('GET', '/auth/csrf').catch(() => undefined);
-      return request<T>(method, path, body, false);
+      return request<T>(method, path, body, false, keepalive);
     }
     if (e.code === 'UNAUTHENTICATED' && !NO_REFRESH.has(path.split('?')[0])) {
-      if (await refreshSession()) return request<T>(method, path, body, false);
+      if (await refreshSession()) return request<T>(method, path, body, false, keepalive);
       onUnauthorized?.();
     }
     throw e;
@@ -185,5 +188,12 @@ export const httpApi: LiveViewApi = {
   listInspections: (id) => request<Inspection[]>('GET', `/projects/${p(id)}/inspections`),
   listCameras: (id) => request<Camera[]>('GET', `/projects/${p(id)}/cameras`),
   getCameraStatus: (id, cam) => request<CameraStatus>('GET', `/projects/${p(id)}/cameras/${p(cam)}/status`),
-  getStream: (id, cam) => request<StreamGrant>('GET', `/projects/${p(id)}/cameras/${p(cam)}/stream`),
+  async createStreamSession(id, cam, quality = 'SUB') {
+    const session = await request<LiveSession>('POST', `/projects/${p(id)}/cameras/${p(cam)}/stream-sessions`, { quality });
+    return { kind: 'live', ...session } as StreamGrant;
+  },
+  // A keepalive call runs while the page is going away: no refresh-and-retry is possible then, so it is a single attempt.
+  endStreamSession: (id, cam, sessionId, opts) =>
+    request<void>('DELETE', `/projects/${p(id)}/cameras/${p(cam)}/stream-sessions/${p(sessionId)}`, undefined, !opts?.keepalive, opts?.keepalive === true),
+  reportStreamEvent: (id, cam, sessionId, event) => request<void>('POST', `/projects/${p(id)}/cameras/${p(cam)}/stream-sessions/${p(sessionId)}/events`, event),
 };

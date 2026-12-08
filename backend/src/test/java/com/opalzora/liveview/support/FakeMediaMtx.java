@@ -38,6 +38,7 @@ public final class FakeMediaMtx implements AutoCloseable {
     private final Map<String, Session> webrtcSessions = new ConcurrentHashMap<>();
     private final Map<String, Session> hlsSessions = new ConcurrentHashMap<>();
     private final List<String> calls = new CopyOnWriteArrayList<>();
+    private final List<String> authorizations = new CopyOnWriteArrayList<>();
     private volatile boolean unavailable;
 
     public FakeMediaMtx() {
@@ -64,6 +65,7 @@ public final class FakeMediaMtx implements AutoCloseable {
         webrtcSessions.clear();
         hlsSessions.clear();
         calls.clear();
+        authorizations.clear();
         unavailable = false;
     }
 
@@ -97,6 +99,11 @@ public final class FakeMediaMtx implements AutoCloseable {
         return List.copyOf(hlsSessions.keySet());
     }
 
+    /** The Authorization header of every request received (null when absent), in order. */
+    public List<String> authorizations() {
+        return List.copyOf(authorizations);
+    }
+
     /** Every request received, as "METHOD /path". */
     public List<String> calls() {
         return List.copyOf(calls);
@@ -119,6 +126,7 @@ public final class FakeMediaMtx implements AutoCloseable {
             String method = ex.getRequestMethod();
             String path = ex.getRequestURI().getPath();
             calls.add(method + " " + path);
+            authorizations.add(ex.getRequestHeaders().getFirst("Authorization"));
             if (unavailable) {
                 respond(ex, 503, Map.of("error", "unavailable"));
                 return;
