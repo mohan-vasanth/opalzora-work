@@ -43,7 +43,13 @@ export type Progress = (percent: number) => void;
 export interface AdminApi {
   listCustomers(q: CustomerQuery): Promise<Paged<Customer>>;
   getCustomer(id: string): Promise<Customer>;
-  createCustomer(input: { fullName: string; email: string; phone: string | null }): Promise<CustomerWithPassword>;
+  createCustomer(input: {
+    fullName: string;
+    email: string;
+    phone: string | null;
+    temporaryPassword: string;
+    confirmTemporaryPassword: string;
+  }): Promise<CustomerWithPassword>;
   updateCustomer(id: string, input: { fullName: string; phone: string | null }): Promise<Customer>;
   setCustomerActive(id: string, active: boolean): Promise<{ customer: Customer; providerSynced: boolean }>;
   resetCustomerPassword(id: string): Promise<CustomerWithPassword>;

@@ -16,3 +16,18 @@ create table storage.buckets (
   file_size_limit    bigint,
   allowed_mime_types text[]
 );
+-- Minimal stand-in for Supabase Storage's object table, enough to test migration 2's
+-- restrictive R6-03 policy. The real table has many more columns; RLS is on by default on Supabase.
+create table storage.objects (
+  id        uuid primary key default gen_random_uuid(),
+  bucket_id text not null references storage.buckets (id),
+  name      text not null
+);
+alter table storage.objects enable row level security;
+-- Real Supabase grants anon/authenticated table-level access to storage.* and relies on RLS
+-- (plus whatever policies the project owner defines) as the real control. Mirrored here so a
+-- restrictive policy (R6-03) is tested against the same mechanism as production, not just RLS
+-- with no grants at all (which would block everything regardless of any policy).
+grant usage on schema storage to anon, authenticated;
+grant select, insert on storage.buckets to anon, authenticated;
+grant select, insert on storage.objects to anon, authenticated;

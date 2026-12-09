@@ -22,6 +22,16 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'liveview_app') then
     raise exception 'Role liveview_app does not exist (see supabase/README.md).';
   end if;
+  -- R6-09: migration 2 exists (tables present, above) does not prove migration 2 actually RAN its
+  -- grants/RLS loop — only that migration 1 ran. Without migration 2, these five new tables would
+  -- still end up protected (this migration does its own grants and RLS below), but the 16 earlier
+  -- tables would have no grants and no RLS policy at all: fail loudly instead of leaving the
+  -- database in a state nobody approved.
+  if not exists (
+    select 1 from pg_policies where schemaname = 'liveview' and tablename = 'profiles' and policyname = 'profiles_backend_only'
+  ) then
+    raise exception 'Apply migration 2 first: liveview.profiles has no profiles_backend_only policy (R6-09).';
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------- types

@@ -13,8 +13,15 @@ import org.junit.jupiter.api.Test;
 /** Phase 4A — admin customer management. */
 class CustomerAdminTest extends IntegrationTestBase {
 
+    private static final String ADMIN_SET_PASSWORD = "Admin-Set-Pw-2026";
+
     private static Map<String, String> newCustomer(String email) {
-        return Map.of("fullName", "Priya Raman (test)", "email", email, "phone", "98765 43210");
+        return newCustomer(email, ADMIN_SET_PASSWORD, ADMIN_SET_PASSWORD);
+    }
+
+    private static Map<String, String> newCustomer(String email, String password, String confirm) {
+        return Map.of("fullName", "Priya Raman (test)", "email", email, "phone", "98765 43210",
+                "temporaryPassword", password, "confirmTemporaryPassword", confirm);
     }
 
     private TestHttp admin() {
@@ -57,7 +64,7 @@ class CustomerAdminTest extends IntegrationTestBase {
     // ------------------------------------------------------------------ create
 
     @Test
-    void adminCreatesACustomerWhoMustChangeTheTemporaryPasswordAtFirstLogin() {
+    void adminCreatesACustomerWithAManuallyEnteredTemporaryPasswordWhoMustChangeItAtFirstLogin() {
         TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("Priya.Raman@Opalzora.test"));
         assertThat(r.status()).isEqualTo(201);
         assertThat(r.at("data.customer.email")).isEqualTo("priya.raman@opalzora.test");
@@ -66,16 +73,57 @@ class CustomerAdminTest extends IntegrationTestBase {
         assertThat(r.at("data.customer.projectCount")).isEqualTo(0);
         assertThat(r.headers().firstValue("Cache-Control")).hasValue("no-store");
 
-        String temporary = (String) r.at("data.temporaryPassword");
-        assertThat(temporary).hasSize(16).matches(".*[A-Za-z].*").matches(".*[0-9].*");
+        // The response echoes back exactly the password the admin typed — nothing is generated on the server.
+        assertThat(r.at("data.temporaryPassword")).isEqualTo(ADMIN_SET_PASSWORD);
+        assertThat(AUTH.passwordOf(UUID.fromString((String) r.at("data.customer.id")))).isEqualTo(ADMIN_SET_PASSWORD);
 
         // The customer signs in with it and is forced to change it.
         TestHttp customer = http();
-        TestHttp.Res login = customer.login("priya.raman@opalzora.test", temporary);
+        TestHttp.Res login = customer.login("priya.raman@opalzora.test", ADMIN_SET_PASSWORD);
         assertThat(login.status()).isEqualTo(200);
         assertThat(login.at("data.role")).isEqualTo("CUSTOMER");
         assertThat(login.at("data.mustChangePassword")).isEqualTo(true);
+        // Direct API access to an ordinary customer-reachable endpoint cannot bypass the forced-change screen
+        // (an admin-only endpoint would already answer 403 for a customer regardless of this flag, so that is
+        // not a meaningful check here; /api/projects is reachable by a customer whose password is current).
         assertThat(customer.get("/api/projects").code()).isEqualTo("PASSWORD_CHANGE_REQUIRED");
+    }
+
+    @Test
+    void mismatchedPasswordConfirmationIsRejectedAndCreatesNothing() {
+        TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("mismatch@opalzora.test", "First-Login-Pw1", "Different-Pw-99"));
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(r.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(r.at("error.fieldErrors.confirmTemporaryPassword")).isEqualTo("Passwords do not match.");
+        assertThat(AUTH.userExists("mismatch@opalzora.test")).isFalse();
+    }
+
+    @Test
+    void aWeakTemporaryPasswordIsRejectedByTheSamePolicyAsASelfServiceChange() {
+        TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("weak@opalzora.test", "short1", "short1"));
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(r.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(r.at("error.fieldErrors.temporaryPassword")).isEqualTo("Use at least 10 characters.");
+        assertThat(AUTH.userExists("weak@opalzora.test")).isFalse();
+    }
+
+    @Test
+    void theAdminSetTemporaryPasswordStopsWorkingAfterTheCustomerChangesIt() {
+        admin().post("/api/admin/customers", newCustomer("firstlogin@opalzora.test"));
+        TestHttp customer = http();
+        customer.login("firstlogin@opalzora.test", ADMIN_SET_PASSWORD);
+        TestHttp.Res changed = customer.put("/api/auth/password",
+                Map.of("currentPassword", ADMIN_SET_PASSWORD, "newPassword", "Brand-New-Passw0rd"));
+        assertThat(changed.status()).isEqualTo(200);
+        assertThat(changed.at("data.mustChangePassword")).isEqualTo(false);
+
+        // the old (admin-set) temporary password no longer works
+        assertThat(http().login("firstlogin@opalzora.test", ADMIN_SET_PASSWORD).status()).isEqualTo(401);
+        pauseOneSecond(); // token times have 1 s precision; a session from the same second as the cut-off is refused
+        // the new password works, and the customer is no longer forced through the change screen
+        TestHttp.Res freshLogin = http().login("firstlogin@opalzora.test", "Brand-New-Passw0rd");
+        assertThat(freshLogin.status()).isEqualTo(200);
+        assertThat(freshLogin.at("data.mustChangePassword")).isEqualTo(false);
     }
 
     @Test

@@ -38,10 +38,15 @@ async function createCustomer(page: Page, c: { name: string; email: string; pass
   await page.getByLabel('Full name').fill(c.name);
   await page.getByLabel('Email (sign-in)').fill(c.email);
   await page.getByLabel('Phone (optional)').fill('98765 43210');
+  const temporaryPassword = c.password || `FirstLogin-${RUN}-${c.email.slice(0, 3)}`;
+  await page.getByLabel('Temporary password', { exact: true }).fill(temporaryPassword);
+  await page.getByLabel('Confirm temporary password').fill(temporaryPassword);
   await page.getByRole('button', { name: 'Create customer' }).click();
   const secret = page.getByTestId('temp-password');
   await expect(secret).toBeVisible();
-  c.password = (await secret.textContent())!.trim();
+  // the admin's own entry is shown back, not a server-generated value
+  await expect(secret).toHaveText(temporaryPassword);
+  c.password = temporaryPassword;
   await page.getByRole('button', { name: 'I have saved it' }).click();
 }
 
@@ -95,7 +100,7 @@ test.describe('admin dashboard — customers', () => {
   test('create a customer: the temporary password appears once and is not kept anywhere', async ({ page }) => {
     await asAdmin(page);
     await createCustomer(page, MAIN);
-    expect(MAIN.password).toHaveLength(16);
+    expect(MAIN.password.length).toBeGreaterThanOrEqual(10);
     await expect(page.getByText(`Customer ${MAIN.name} created.`)).toBeVisible();
     await expect(page.getByText(MAIN.password)).toHaveCount(0);
     const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + document.cookie);
@@ -117,8 +122,26 @@ test.describe('admin dashboard — customers', () => {
     await expect(page.getByText('Enter a valid email address.')).toBeVisible();
     await page.getByLabel('Full name').fill('Duplicate Person');
     await page.getByLabel('Email (sign-in)').fill(MAIN.email.toUpperCase());
+    await page.getByLabel('Temporary password', { exact: true }).fill('DupPersonPw1');
+    await page.getByLabel('Confirm temporary password').fill('DupPersonPw1');
     await page.getByRole('button', { name: 'Create customer' }).click();
     await expect(page.getByText('A customer with this email already exists.')).toBeVisible();
+  });
+
+  test('a mismatched or weak temporary password is rejected before the server is asked', async ({ page }) => {
+    await asAdmin(page, '/admin/customers');
+    await page.getByRole('button', { name: /New customer/ }).click();
+    await page.getByLabel('Full name').fill('Password Check Person');
+    await page.getByLabel('Email (sign-in)').fill(`pwcheck.${RUN}@opalzora.test`);
+    await page.getByLabel('Temporary password', { exact: true }).fill('FirstLogin42');
+    await page.getByLabel('Confirm temporary password').fill('SomethingElse99');
+    await page.getByRole('button', { name: 'Create customer' }).click();
+    await expect(page.getByText('Passwords do not match.')).toBeVisible();
+
+    await page.getByLabel('Temporary password', { exact: true }).fill('short1');
+    await page.getByLabel('Confirm temporary password').fill('short1');
+    await page.getByRole('button', { name: 'Create customer' }).click();
+    await expect(page.getByText('Not yet done: At least 10')).toBeVisible(); // the live checklist, not a server round-trip
   });
 
   test('edit a customer; reset a password with confirmation; the old password stops working', async ({ page, browser }) => {

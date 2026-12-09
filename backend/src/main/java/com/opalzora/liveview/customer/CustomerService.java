@@ -2,6 +2,7 @@ package com.opalzora.liveview.customer;
 
 import com.opalzora.liveview.audit.AuditAction;
 import com.opalzora.liveview.audit.AuditService;
+import com.opalzora.liveview.auth.PasswordPolicy;
 import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.auth.idp.IdentityProvider;
 import com.opalzora.liveview.auth.idp.IdpException;
@@ -15,6 +16,7 @@ import com.opalzora.liveview.security.RateLimiter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -58,12 +60,27 @@ public class CustomerService {
         String email = req.email().toLowerCase(Locale.ROOT);
         if (customers.emailExists(email)) throw ApiException.conflict("email", "A customer with this email already exists.");
 
-        String temporaryPassword = TemporaryPassword.generate();
+        // The admin now chooses the temporary password; it is never generated here. Checked with the same
+        // PasswordPolicy the self-service change-password flow uses (no "current password" to compare against,
+        // so that branch of the policy never fires), plus a confirmation match. PasswordPolicy always keys its
+        // one possible error as "newPassword" (its own field name); remapped here to this request's field name.
+        String temporaryPassword = req.temporaryPassword();
+        Map<String, String> policyProblems = PasswordPolicy.check(null, temporaryPassword);
+        Map<String, String> problems = new LinkedHashMap<>();
+        if (policyProblems.containsKey("newPassword")) problems.put("temporaryPassword", policyProblems.get("newPassword"));
+        if (!temporaryPassword.equals(req.confirmTemporaryPassword())) {
+            problems.put("confirmTemporaryPassword", "Passwords do not match.");
+        }
+        if (!problems.isEmpty()) throw ApiException.validation(problems);
+
         UUID id;
         try {
             id = idp.createUser(email, temporaryPassword);
         } catch (IdpException e) {
             if (e.kind() == IdpException.Kind.EMAIL_EXISTS) throw ApiException.conflict("email", "A customer with this email already exists.");
+            if (e.kind() == IdpException.Kind.WEAK_PASSWORD) {
+                throw ApiException.validation("temporaryPassword", "This password is not allowed. Please choose a stronger one.");
+            }
             throw ApiException.unavailable();
         }
         try {

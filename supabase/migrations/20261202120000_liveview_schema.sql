@@ -12,13 +12,26 @@
 --     session). Needed because Supabase access tokens stay valid until they expire.
 --   * NEW table revoked_sessions: Supabase session ids signed out via the app; their access
 --     tokens are rejected immediately instead of living until expiry.
---   * updated_at triggers are created explicitly for every table that has updated_at.
+--   * updated_at triggers are created explicitly for every table that has updated_at,
+--     except app_settings before R6 (fixed: see app_settings_touch below).
 -- Creates objects only inside the new `liveview` schema. Touches no existing table or data.
 -- =====================================================================================
 
 begin;
 
-create schema if not exists liveview;
+-- R6-01: fail loudly instead of silently reusing an existing schema/types (a prior partial
+-- apply, a name collision with something else, or a schema owned by another application).
+do $$
+begin
+  if exists (select 1 from pg_namespace where nspname = 'liveview') then
+    raise exception 'Schema liveview already exists. Aborting (R6-01): inspect it before applying this migration.';
+  end if;
+  if exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'liveview') then
+    raise exception 'A type already exists in a namespace named liveview. Aborting (R6-01).';
+  end if;
+end $$;
+
+create schema liveview;
 
 create type liveview.app_role         as enum ('ADMIN', 'CUSTOMER');
 create type liveview.project_status   as enum ('PLANNED', 'ACTIVE', 'ON_HOLD', 'COMPLETED');
@@ -249,6 +262,24 @@ $$ begin raise exception 'liveview.audit_logs is append-only'; end $$;
 create trigger audit_logs_no_update before update or delete on liveview.audit_logs
   for each row execute function liveview.forbid_change();
 
+-- R6-04: the table owner (not bound by the liveview_app grants) can still TRUNCATE this table,
+-- because row-level triggers never fire for TRUNCATE, and can backdate created_at on insert.
+-- These triggers close both for every role, including the owner, while they exist; an owner can
+-- still DROP TRIGGER, so this is not a substitute for exporting the log to separate storage.
+create function liveview.forbid_truncate() returns trigger
+  language plpgsql set search_path = '' as
+$$ begin raise exception 'liveview.audit_logs is append-only (truncate blocked)'; end $$;
+
+create trigger audit_logs_no_truncate before truncate on liveview.audit_logs
+  for each statement execute function liveview.forbid_truncate();
+
+create function liveview.audit_logs_force_created_at() returns trigger
+  language plpgsql set search_path = '' as
+$$ begin new.created_at = now(); return new; end $$;
+
+create trigger audit_logs_force_created_at before insert on liveview.audit_logs
+  for each row execute function liveview.audit_logs_force_created_at();
+
 create function liveview.touch_updated_at() returns trigger
   language plpgsql set search_path = '' as
 $$ begin new.updated_at = now(); return new; end $$;
@@ -259,5 +290,8 @@ create trigger project_photos_touch before update on liveview.project_photos for
 create trigger daily_reports_touch  before update on liveview.daily_reports  for each row execute function liveview.touch_updated_at();
 create trigger inspections_touch    before update on liveview.inspections    for each row execute function liveview.touch_updated_at();
 create trigger cameras_touch        before update on liveview.cameras        for each row execute function liveview.touch_updated_at();
+-- R6-05: app_settings has updated_at but was missing its touch trigger (the header above
+-- claimed every such table had one; it now does).
+create trigger app_settings_touch   before update on liveview.app_settings   for each row execute function liveview.touch_updated_at();
 
 commit;

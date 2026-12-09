@@ -161,7 +161,7 @@ export function CustomerDetailPage() {
           }}
         />
       )}
-      {reveal && <TempPasswordDialog {...reveal} onClose={() => setReveal(null)} />}
+      {reveal && <TempPasswordDialog {...reveal} generated onClose={() => setReveal(null)} />}
     </>
   );
 }

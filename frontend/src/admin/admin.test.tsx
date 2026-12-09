@@ -84,28 +84,92 @@ describe('access to the admin area', () => {
 });
 
 describe('customer management', () => {
-  it('creates a customer and shows the temporary password exactly once, never storing it', async () => {
+  const fillBasics = async (user: ReturnType<typeof userEvent.setup>, name: string, email: string) => {
+    await user.type(screen.getByLabelText('Full name'), name);
+    await user.type(screen.getByLabelText('Email (sign-in)'), email);
+  };
+
+  it('creates a customer with an admin-entered temporary password and shows it back exactly once, never storing it', async () => {
     const log = vi.spyOn(console, 'log');
     const api = makeAdminApi();
     const user = userEvent.setup();
     renderAdminAt('/admin/customers', userOf('ADMIN'), api);
     await user.click(await screen.findByRole('button', { name: /New customer/ }));
-    await user.type(screen.getByLabelText('Full name'), 'Lakshmi Narayan');
-    await user.type(screen.getByLabelText('Email (sign-in)'), 'lakshmi@opalzora.test');
+    await fillBasics(user, 'Lakshmi Narayan', 'lakshmi@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.type(screen.getByLabelText('Confirm temporary password'), 'FirstLogin42');
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
 
     const secret = await screen.findByTestId('temp-password');
-    expect(secret).toHaveTextContent('Xk7mQ2vRt9LpWz4N');
-    expect(api.createCustomer).toHaveBeenCalledWith({ fullName: 'Lakshmi Narayan', email: 'lakshmi@opalzora.test', phone: null });
+    expect(secret).toHaveTextContent('FirstLogin42');
+    // the admin's own value is sent — nothing is generated on the client
+    expect(api.createCustomer).toHaveBeenCalledWith({
+      fullName: 'Lakshmi Narayan',
+      email: 'lakshmi@opalzora.test',
+      phone: null,
+      temporaryPassword: 'FirstLogin42',
+      confirmTemporaryPassword: 'FirstLogin42',
+    });
     expect(screen.getByText(/shown only once/)).toBeInTheDocument();
+    expect(screen.getByText(/password you just set/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'I have saved it' }));
     await waitFor(() => expect(screen.queryByTestId('temp-password')).not.toBeInTheDocument());
-    expect(document.body.textContent).not.toContain('Xk7mQ2vRt9LpWz4N');
+    expect(document.body.textContent).not.toContain('FirstLogin42');
     // not in any browser storage, and never logged
     const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
-    expect(stored).not.toContain('Xk7mQ2vRt9LpWz4N');
+    expect(stored).not.toContain('FirstLogin42');
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('the password field is masked by default and can be revealed with Show/Hide', async () => {
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi());
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    const pw = screen.getByLabelText('Temporary password') as HTMLInputElement;
+    expect(pw.type).toBe('password');
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+    expect(pw.type).toBe('text');
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(pw.type).toBe('password');
+  });
+
+  it('rejects a mismatched password confirmation without calling the API', async () => {
+    const createCustomer = vi.fn();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Mismatch Person', 'mismatch@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.type(screen.getByLabelText('Confirm temporary password'), 'SomethingElse99');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
+    expect(createCustomer).not.toHaveBeenCalled();
+  });
+
+  it('rejects a weak temporary password in the browser, before the API is called', async () => {
+    const createCustomer = vi.fn();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Weak Person', 'weak@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'short1');
+    await user.type(screen.getByLabelText('Confirm temporary password'), 'short1');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(screen.getByText('At least 10 characters')).toBeInTheDocument(); // the live checklist
+    expect(createCustomer).not.toHaveBeenCalled();
+  });
+
+  it('shows the server’s validation message for a password the identity provider rejects', async () => {
+    const createCustomer = vi.fn().mockRejectedValue(new ApiError('VALIDATION_FAILED', 'x', 400, { temporaryPassword: 'This password is not allowed. Please choose a stronger one.' }));
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Rejected Person', 'rejected@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'LongEnough1234');
+    await user.type(screen.getByLabelText('Confirm temporary password'), 'LongEnough1234');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('This password is not allowed. Please choose a stronger one.')).toBeInTheDocument();
   });
 
   it('validates the form in the browser and shows the server’s duplicate-email message', async () => {
@@ -118,8 +182,9 @@ describe('customer management', () => {
     expect(screen.getByText('Enter a valid email address.')).toBeInTheDocument();
     expect(createCustomer).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText('Full name'), 'Dup Person');
-    await user.type(screen.getByLabelText('Email (sign-in)'), 'priya@opalzora.test');
+    await fillBasics(user, 'Dup Person', 'priya@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.type(screen.getByLabelText('Confirm temporary password'), 'FirstLogin42');
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
     expect(await screen.findByText('A customer with this email already exists.')).toBeInTheDocument();
   });

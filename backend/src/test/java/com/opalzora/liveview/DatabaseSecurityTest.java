@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.opalzora.liveview.support.LocalDatabase;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -84,6 +85,75 @@ class DatabaseSecurityTest {
                 .sql("select id, public from storage.buckets").query().listOfRows();
         assertThat(buckets).extracting(b -> b.get("id")).containsExactlyInAnyOrder("project-photos", "inspection-photos", "report-attachments");
         assertThat(buckets).allSatisfy(b -> assertThat(b.get("public")).isEqualTo(false));
+    }
+
+    @Test
+    void auditLogCannotBeTruncatedEvenByTheOwnerAndCreatedAtIsAlwaysForced() {
+        // R6-04: row-level triggers never fire for TRUNCATE, so a statement-level trigger is required
+        // to block it for every role, including the table owner (whom the superuser connection acts as).
+        assertThatThrownBy(() -> db.exec("truncate liveview.audit_logs")).hasMessageContaining("append-only");
+
+        db.exec("insert into liveview.audit_logs (action, entity_type, created_at) "
+                + "values ('BACKDATED', 'test', '2001-01-01T00:00:00Z')");
+        List<Map<String, Object>> rows = JdbcClient.create(db.superuser())
+                .sql("select created_at from liveview.audit_logs where action = 'BACKDATED'").query().listOfRows();
+        assertThat(rows).hasSize(1);
+        assertThat(((java.sql.Timestamp) rows.get(0).get("created_at")).toLocalDateTime().getYear())
+                .as("created_at must be forced to now(), not the caller-supplied value")
+                .isGreaterThan(2001);
+    }
+
+    @Test
+    void appSettingsTouchTriggerUpdatesUpdatedAt() {
+        // R6-05: app_settings was missing its touch trigger even though it has updated_at.
+        db.exec("insert into liveview.app_settings (key, value) values ('r_test_key', '{}') "
+                + "on conflict (key) do update set value = '{}'");
+        db.exec("update liveview.app_settings set updated_at = '2001-01-01T00:00:00Z' where key = 'r_test_key'");
+        db.exec("update liveview.app_settings set value = '{\"x\":1}' where key = 'r_test_key'");
+        List<Map<String, Object>> rows = JdbcClient.create(db.superuser())
+                .sql("select updated_at from liveview.app_settings where key = 'r_test_key'").query().listOfRows();
+        assertThat(((java.sql.Timestamp) rows.get(0).get("updated_at")).toLocalDateTime().getYear())
+                .as("app_settings_touch trigger must refresh updated_at on update")
+                .isGreaterThan(2001);
+        db.exec("delete from liveview.app_settings where key = 'r_test_key'");
+    }
+
+    private long countAsAuthenticated(String sql) throws SQLException {
+        try (Connection c = db.superuser().getConnection(); Statement s = c.createStatement()) {
+            s.execute("set role authenticated");
+            try (ResultSet rs = s.executeQuery(sql)) {
+                rs.next();
+                return rs.getLong(1);
+            }
+        }
+    }
+
+    @Test
+    void restrictivePolicyBlocksTheThreePrivateBucketsEvenWithAPermissivePolicyButLeavesOthersAlone() throws SQLException {
+        // R6-03: simulate a pre-existing permissive policy on storage.objects (the scenario a shared,
+        // already-configured Supabase project could present) and confirm the migration's restrictive
+        // policy still excludes the three private buckets from anon/authenticated, while an unrelated
+        // bucket stays reachable.
+        var superJdbc = JdbcClient.create(db.superuser());
+        superJdbc.sql("insert into storage.buckets (id, name, public) values ('other-bucket', 'other-bucket', false) "
+                + "on conflict (id) do nothing").update();
+        superJdbc.sql("drop policy if exists test_permissive_all on storage.objects").update();
+        superJdbc.sql("create policy test_permissive_all on storage.objects for all to authenticated using (true) with check (true)").update();
+        try {
+            superJdbc.sql("insert into storage.objects (bucket_id, name) values ('project-photos', 'secret.jpg')").update();
+            superJdbc.sql("insert into storage.objects (bucket_id, name) values ('other-bucket', 'ok.jpg')").update();
+
+            assertThat(countAsAuthenticated("select count(*) from storage.objects where bucket_id = 'project-photos'"))
+                    .as("the restrictive policy must block a private bucket despite the permissive policy")
+                    .isEqualTo(0L);
+            assertThat(countAsAuthenticated("select count(*) from storage.objects where bucket_id = 'other-bucket'"))
+                    .as("an unrelated bucket must stay reachable")
+                    .isEqualTo(1L);
+        } finally {
+            superJdbc.sql("delete from storage.objects where bucket_id in ('project-photos', 'other-bucket')").update();
+            superJdbc.sql("delete from storage.buckets where id = 'other-bucket'").update();
+            superJdbc.sql("drop policy if exists test_permissive_all on storage.objects").update();
+        }
     }
 
     @Test

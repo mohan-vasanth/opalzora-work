@@ -75,9 +75,15 @@ public final class LocalDatabase {
 
     /** Restores the seed data between tests. */
     public void reset() {
+        // R6-04 added a BEFORE TRUNCATE trigger on audit_logs that blocks TRUNCATE for every role,
+        // including the table owner used here. The harness disables it only for this reset, as the
+        // owner, and re-enables it immediately after — the same capability (and limitation) the R6
+        // report documents: the trigger stops ordinary TRUNCATE, not an owner deliberately disabling it.
         exec("""
+                alter table liveview.audit_logs disable trigger audit_logs_no_truncate;
                 truncate liveview.audit_logs, liveview.revoked_sessions, liveview.app_settings,
                          liveview.profiles, auth.users restart identity cascade;
+                alter table liveview.audit_logs enable trigger audit_logs_no_truncate;
                 """);
         execResource("db/seed-test.sql");
     }

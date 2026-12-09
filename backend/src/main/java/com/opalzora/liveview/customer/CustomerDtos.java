@@ -30,7 +30,14 @@ public final class CustomerDtos {
             @NotBlank(message = "Enter the customer's name.") @Size(max = 120, message = "Use at most 120 characters.") String fullName,
             @NotBlank(message = "Enter an email address.") @Email(message = "Enter a valid email address.")
             @Size(max = 254, message = "Use at most 254 characters.") String email,
-            @Pattern(regexp = "^[0-9+ ]{6,20}$", message = "Use 6 to 20 digits, spaces or +.") String phone) {
+            @Pattern(regexp = "^[0-9+ ]{6,20}$", message = "Use 6 to 20 digits, spaces or +.") String phone,
+            // Admin-chosen temporary password (no longer auto-generated). Strength/match are checked in the
+            // service with the same PasswordPolicy the self-service change-password flow uses, not here, so the
+            // message can name the exact rule that failed. Not stripped: PasswordPolicy itself rejects a password
+            // padded with spaces, and silently trimming would let the admin and the customer end up typing
+            // different values without being told.
+            @NotBlank(message = "Enter a temporary password.") String temporaryPassword,
+            @NotBlank(message = "Confirm the temporary password.") String confirmTemporaryPassword) {
 
         public CreateRequest {
             fullName = fullName == null ? null : fullName.strip();

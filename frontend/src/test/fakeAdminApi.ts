@@ -41,7 +41,7 @@ export function makeAdminApi(over: Partial<AdminApi> = {}): AdminApi & { [K in k
   const base: AdminApi = {
     listCustomers: async (q) => ({ items: customers.filter((c) => !q.q || c.fullName.toLowerCase().includes(q.q.toLowerCase())), total: customers.length, page: q.page ?? 0, size: q.size ?? 20 }),
     getCustomer: async (id) => customers.find((c) => c.id === id) ?? customers[0],
-    createCustomer: async (i) => ({ customer: customer({ id: 'c-new', fullName: i.fullName, email: i.email }), temporaryPassword: 'Xk7mQ2vRt9LpWz4N' }),
+    createCustomer: async (i) => ({ customer: customer({ id: 'c-new', fullName: i.fullName, email: i.email }), temporaryPassword: i.temporaryPassword }),
     updateCustomer: async (id, i) => customer({ id, fullName: i.fullName, phone: i.phone }),
     setCustomerActive: async (id, active) => ({ customer: customer({ id, active }), providerSynced: true }),
     resetCustomerPassword: async (id) => ({ customer: customer({ id }), temporaryPassword: 'Rs3nBv8TqYk6HdJm' }),
