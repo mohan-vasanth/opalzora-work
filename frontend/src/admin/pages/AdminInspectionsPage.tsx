@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { friendlyMessage, isApiError } from '../../api/errors';
 import { ErrorState, Icon } from '../../components/ui';
 import { INSPECTION_LABELS, shortDate } from '../../lib/time';
@@ -166,6 +166,7 @@ export function AdminInspectionsPage() {
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const project = useAsync(() => (projectId ? api.getProject(projectId) : Promise.resolve(null)), [api, projectId], { keepPrevious: true });
   const list = useAsync(() => (projectId ? api.listInspections(projectId) : Promise.resolve([] as Inspection[])), [api, projectId], { keepPrevious: true });
   const audit = useAsync(() => (projectId ? api.listAudit({ projectId, limit: 200 }) : Promise.resolve([] as AuditRow[])), [api, projectId], { keepPrevious: true });
   const all = list.data ?? [];
@@ -295,6 +296,17 @@ export function AdminInspectionsPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {project.data && (
+        <div className="ad-onb-nav">
+          <Link className="ad-btn ghost" to={`/admin/onboarding/${project.data.customerId}`}>
+            <Icon name="left" /> Back
+          </Link>
+          <Link className="ad-btn" to={`/admin/onboarding/${project.data.customerId}`}>
+            Continue <Icon name="right" />
+          </Link>
         </div>
       )}
     </>

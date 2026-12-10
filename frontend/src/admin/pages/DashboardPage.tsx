@@ -154,6 +154,9 @@ export function DashboardPage() {
             <h2 id="quick-h">Quick actions</h2>
           </div>
           <div className="ad-pick">
+            <Link className="ad-btn ghost" to="/admin/onboarding">
+              <Icon name="check" /> Start guided customer setup
+            </Link>
             <Link className="ad-btn ghost" to="/admin/customers?new=1">
               <Icon name="users" /> Add a customer
             </Link>

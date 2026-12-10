@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CheckItem, ErrorState, Tag } from '../../components/ui';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CheckItem, ErrorState, Icon, Tag } from '../../components/ui';
 import { longDate, shortDate } from '../../lib/time';
 import { useAsync } from '../../lib/useAsync';
 import { PageHeader } from '../AdminLayout';
@@ -122,6 +122,17 @@ export function AdminReportsPage() {
             project.reload();
           }}
         />
+      )}
+
+      {project.data && (
+        <div className="ad-onb-nav">
+          <Link className="ad-btn ghost" to={`/admin/onboarding/${project.data.customerId}`}>
+            <Icon name="left" /> Back
+          </Link>
+          <Link className="ad-btn" to={`/admin/onboarding/${project.data.customerId}`}>
+            Continue <Icon name="right" />
+          </Link>
+        </div>
       )}
     </>
   );

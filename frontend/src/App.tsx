@@ -13,6 +13,7 @@ import { AdminCamerasPage } from './admin/pages/AdminCamerasPage';
 import { AdminInspectionsPage } from './admin/pages/AdminInspectionsPage';
 import { AdminPhotosPage } from './admin/pages/AdminPhotosPage';
 import { AdminReportsPage } from './admin/pages/AdminReportsPage';
+import { OnboardingPage } from './admin/pages/OnboardingPage';
 import { ProjectDetailPage } from './admin/pages/ProjectDetailPage';
 import { ProjectsPage } from './admin/pages/ProjectsPage';
 import { CustomerLayout, PlainLayout, RequireAuth } from './layout/Layouts';
@@ -58,6 +59,8 @@ export function AppRoutes() {
         <Route element={<RequireAdmin />}>
           <Route element={<AdminLayout />}>
             <Route path="/admin" element={<DashboardPage />} />
+            <Route path="/admin/onboarding" element={<OnboardingPage />} />
+            <Route path="/admin/onboarding/:customerId" element={<OnboardingPage />} />
             <Route path="/admin/customers" element={<CustomersPage />} />
             <Route path="/admin/customers/:id" element={<CustomerDetailPage />} />
             <Route path="/admin/projects" element={<ProjectsPage />} />

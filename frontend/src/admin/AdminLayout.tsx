@@ -19,6 +19,7 @@ export function RequireAdmin() {
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/admin', label: 'Dashboard', icon: 'home', end: true },
+  { to: '/admin/onboarding', label: 'Guided setup', icon: 'check' },
   { to: '/admin/customers', label: 'Customers', icon: 'users' },
   { to: '/admin/projects', label: 'Projects', icon: 'building' },
   { to: '/admin/cameras', label: 'Cameras', icon: 'cctv' },

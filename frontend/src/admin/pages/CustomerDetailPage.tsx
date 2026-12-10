@@ -101,6 +101,9 @@ export function CustomerDetailPage() {
         lead={c.email}
         actions={
           <>
+            <Link className="ad-btn ghost" to={`/admin/onboarding/${c.id}`}>
+              <Icon name="check" /> Guided setup
+            </Link>
             <button className="ad-btn ghost" onClick={() => setEditing(true)}>
               Edit
             </button>

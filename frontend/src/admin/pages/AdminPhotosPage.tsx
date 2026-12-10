@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { friendlyMessage } from '../../api/errors';
 import { Lightbox } from '../../components/Photos';
 import { ErrorState, Icon } from '../../components/ui';
@@ -48,6 +48,7 @@ export function AdminPhotosPage() {
   const [uploadStage, setUploadStage] = useState('');
   const [takenAt, setTakenAt] = useState('');
 
+  const project = useAsync(() => (projectId ? api.getProject(projectId) : Promise.resolve(null)), [api, projectId], { keepPrevious: true });
   const stages = useAsync(() => (projectId ? api.listStages(projectId) : Promise.resolve([])), [api, projectId]);
   const dates = useAsync(() => (projectId ? api.listPhotoDates(projectId) : Promise.resolve([] as string[])), [api, projectId], { keepPrevious: true });
   const photos = useAsync(
@@ -156,6 +157,17 @@ export function AdminPhotosPage() {
           onIndex={setViewer}
           onClose={() => setViewer(null)}
         />
+      )}
+
+      {project.data && (
+        <div className="ad-onb-nav">
+          <Link className="ad-btn ghost" to={`/admin/onboarding/${project.data.customerId}`}>
+            <Icon name="left" /> Back
+          </Link>
+          <Link className="ad-btn" to={`/admin/onboarding/${project.data.customerId}`}>
+            Continue <Icon name="right" />
+          </Link>
+        </div>
       )}
     </>
   );

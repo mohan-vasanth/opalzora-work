@@ -181,6 +181,19 @@ textarea.ad-in{height:auto;min-height:84px;padding:10px 12px;resize:vertical;lin
 .ad-pick button{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:4px;transition:border-color .15s,transform .15s}
 .ad-pick button:hover{border-color:var(--blue);transform:translateY(-1px)}
 .ad-pick button[aria-pressed=true]{border-color:var(--blue);box-shadow:0 0 0 3px rgba(23,103,185,.14)}
+
+/* guided onboarding */
+.ad-onb-steps{display:flex;flex-wrap:wrap;gap:6px}
+.ad-onb-step{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:30px;padding:7px 14px 7px 7px;font-size:13px;font-weight:700;color:var(--gray)}
+.ad-onb-step .dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#eceef1;color:var(--gray);font-size:12px;font-weight:900;flex:none}
+.ad-onb-step .dot svg{font-size:13px}
+.ad-onb-step.active{border-color:var(--blue);box-shadow:0 0 0 3px rgba(23,103,185,.14)}
+.ad-onb-step.done{color:var(--navy)}
+.ad-onb-step.done .dot{background:var(--green);color:#fff}
+.ad-onb-step.current .dot{background:var(--blue);color:#fff}
+.ad-onb-step.skipped .dot{background:var(--gray);color:#fff}
+.ad-onb-step[disabled]{opacity:.5}
+.ad-onb-nav{display:flex;justify-content:space-between;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
 .ad-pick .ad-btn.ghost{justify-content:flex-start}
 .ad-check{display:flex;gap:10px;align-items:center;font-size:14px}
 .ad-check input{width:20px;height:20px}
