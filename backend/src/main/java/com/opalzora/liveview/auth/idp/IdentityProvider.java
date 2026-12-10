@@ -30,7 +30,7 @@ public interface IdentityProvider {
     void setPassword(UUID userId, String newPassword);
 
     /**
-     * Creates a confirmed user with the given (temporary) password and returns its id.
+     * Creates a confirmed user with the given initial provider password and returns its id.
      * @throws IdpException EMAIL_EXISTS, WEAK_PASSWORD or UNAVAILABLE
      */
     UUID createUser(String email, String password);

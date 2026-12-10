@@ -167,10 +167,12 @@ export const httpApi: LiveViewApi = {
       throw e;
     }
   },
-  login: (email, password) => request<User>('POST', '/auth/login', { email, password }),
+  login: (identifier, password) => request<User>('POST', '/auth/login', { email: identifier, password }),
   logout: () => request<void>('POST', '/auth/logout'),
   changePassword: (currentPassword, newPassword) =>
     request<User>('PUT', '/auth/password', { currentPassword, newPassword }),
+  completeAccountSetup: (username, newPassword, confirmNewPassword) =>
+    request<User>('PUT', '/auth/account-setup', { username, newPassword, confirmNewPassword }),
 
   listProjects: () => request<ProjectListItem[]>('GET', '/projects'),
   getSummary: (id) => request<HomeSummary>('GET', `/projects/${p(id)}/summary`),

@@ -89,7 +89,7 @@ describe('customer management', () => {
     await user.type(screen.getByLabelText('Email (sign-in)'), email);
   };
 
-  it('creates a customer with an admin-entered temporary password and shows it back exactly once, never storing it', async () => {
+  it('creates a customer using only the four fields and keeps the temporary password out of the response and UI', async () => {
     const log = vi.spyOn(console, 'log');
     const api = makeAdminApi();
     const user = userEvent.setup();
@@ -97,24 +97,18 @@ describe('customer management', () => {
     await user.click(await screen.findByRole('button', { name: /New customer/ }));
     await fillBasics(user, 'Lakshmi Narayan', 'lakshmi@opalzora.test');
     await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
-    await user.type(screen.getByLabelText('Confirm temporary password'), 'FirstLogin42');
+    expect(screen.queryByLabelText('Confirm temporary password')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
 
-    const secret = await screen.findByTestId('temp-password');
-    expect(secret).toHaveTextContent('FirstLogin42');
-    // the admin's own value is sent — nothing is generated on the client
+    await screen.findByText('Customer Lakshmi Narayan created.');
+    expect(screen.queryByTestId('temp-password')).not.toBeInTheDocument();
     expect(api.createCustomer).toHaveBeenCalledWith({
       fullName: 'Lakshmi Narayan',
       email: 'lakshmi@opalzora.test',
       phone: null,
       temporaryPassword: 'FirstLogin42',
-      confirmTemporaryPassword: 'FirstLogin42',
     });
-    expect(screen.getByText(/shown only once/)).toBeInTheDocument();
-    expect(screen.getByText(/password you just set/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'I have saved it' }));
-    await waitFor(() => expect(screen.queryByTestId('temp-password')).not.toBeInTheDocument());
     expect(document.body.textContent).not.toContain('FirstLogin42');
     // not in any browser storage, and never logged
     const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
@@ -134,19 +128,6 @@ describe('customer management', () => {
     expect(pw.type).toBe('password');
   });
 
-  it('rejects a mismatched password confirmation without calling the API', async () => {
-    const createCustomer = vi.fn();
-    const user = userEvent.setup();
-    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
-    await user.click(await screen.findByRole('button', { name: /New customer/ }));
-    await fillBasics(user, 'Mismatch Person', 'mismatch@opalzora.test');
-    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
-    await user.type(screen.getByLabelText('Confirm temporary password'), 'SomethingElse99');
-    await user.click(screen.getByRole('button', { name: 'Create customer' }));
-    expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
-    expect(createCustomer).not.toHaveBeenCalled();
-  });
-
   it('rejects a weak temporary password in the browser, before the API is called', async () => {
     const createCustomer = vi.fn();
     const user = userEvent.setup();
@@ -154,7 +135,6 @@ describe('customer management', () => {
     await user.click(await screen.findByRole('button', { name: /New customer/ }));
     await fillBasics(user, 'Weak Person', 'weak@opalzora.test');
     await user.type(screen.getByLabelText('Temporary password'), 'short1');
-    await user.type(screen.getByLabelText('Confirm temporary password'), 'short1');
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
     expect(screen.getByText('At least 10 characters')).toBeInTheDocument(); // the live checklist
     expect(createCustomer).not.toHaveBeenCalled();
@@ -167,9 +147,22 @@ describe('customer management', () => {
     await user.click(await screen.findByRole('button', { name: /New customer/ }));
     await fillBasics(user, 'Rejected Person', 'rejected@opalzora.test');
     await user.type(screen.getByLabelText('Temporary password'), 'LongEnough1234');
-    await user.type(screen.getByLabelText('Confirm temporary password'), 'LongEnough1234');
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
     expect(await screen.findByText('This password is not allowed. Please choose a stronger one.')).toBeInTheDocument();
+  });
+
+  it('shows a version mismatch when the server expects the old password confirmation field', async () => {
+    const createCustomer = vi.fn().mockRejectedValue(new ApiError('VALIDATION_FAILED', 'Please check the highlighted fields.', 400, {
+      confirmTemporaryPassword: 'Confirm the temporary password.',
+    }));
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Fixture Customer', 'fixture@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FixturePass42');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('The server is running an older version.');
+    expect(createCustomer).toHaveBeenCalledTimes(1);
   });
 
   it('validates the form in the browser and shows the server’s duplicate-email message', async () => {
@@ -184,7 +177,6 @@ describe('customer management', () => {
 
     await fillBasics(user, 'Dup Person', 'priya@opalzora.test');
     await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
-    await user.type(screen.getByLabelText('Confirm temporary password'), 'FirstLogin42');
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
     expect(await screen.findByText('A customer with this email already exists.')).toBeInTheDocument();
   });

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import type { LiveViewApi } from './api/types';
+import { ACCOUNT_SETUP_PATH } from './app/accountSetup';
 import { ApiProvider } from './app/ApiContext';
 import { AuthProvider } from './app/AuthContext';
 import { IconSprite } from './components/IconSprite';
@@ -15,6 +16,7 @@ import { AdminReportsPage } from './admin/pages/AdminReportsPage';
 import { ProjectDetailPage } from './admin/pages/ProjectDetailPage';
 import { ProjectsPage } from './admin/pages/ProjectsPage';
 import { CustomerLayout, PlainLayout, RequireAuth } from './layout/Layouts';
+import { AccountSetupPage } from './pages/AccountSetupPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { HomePage } from './pages/HomePage';
 import { InspectionsPage } from './pages/InspectionsPage';
@@ -43,6 +45,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<PlainLayout />}>
           <Route path="/account/password" element={<ChangePasswordPage />} />
+          <Route path={ACCOUNT_SETUP_PATH} element={<AccountSetupPage />} />
         </Route>
         <Route element={<CustomerLayout />}>
           <Route index element={<HomePage />} />

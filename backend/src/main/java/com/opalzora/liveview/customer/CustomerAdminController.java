@@ -54,9 +54,9 @@ public class CustomerAdminController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CustomerWithPassword> create(@AuthenticationPrincipal LiveViewPrincipal admin,
-                                                    @Valid @RequestBody CustomerDtos.CreateRequest body,
-                                                    HttpServletRequest req, HttpServletResponse res) {
+    public ApiResponse<Customer> create(@AuthenticationPrincipal LiveViewPrincipal admin,
+                                        @Valid @RequestBody CustomerDtos.CreateRequest body,
+                                        HttpServletRequest req, HttpServletResponse res) {
         noStore(res);
         return ApiResponse.ok(service.create(body, admin, req.getRemoteAddr()));
     }

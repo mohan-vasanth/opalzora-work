@@ -10,7 +10,8 @@ import { demoApi } from '../demo/demoApi';
 
 export const userOf = (role: Role, over: Partial<User> = {}): User => ({
   id: role === 'ADMIN' ? 'u-admin' : 'u-cust', fullName: role === 'ADMIN' ? 'Opalzora Admin' : 'Customer One',
-  email: role === 'ADMIN' ? 'admin@opalzora.test' : 'customer@opalzora.test', role, mustChangePassword: false, ...over,
+  email: role === 'ADMIN' ? 'admin@opalzora.test' : 'customer@opalzora.test', username: null, role,
+  mustChangePassword: false, mustCompleteAccountSetup: false, ...over,
 });
 
 /** A customer-facing API whose only signed-in user is `user` (or nobody). */

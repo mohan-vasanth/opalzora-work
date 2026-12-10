@@ -14,7 +14,7 @@ public final class CustomerDtos {
     public record Customer(UUID id, String fullName, String email, String phone, boolean active,
                            boolean mustChangePassword, int projectCount, String createdAt) {}
 
-    /** Returned once, on creation or password reset. The temporary password is never stored or logged. */
+    /** Returned once after an explicit admin password reset for secure handoff. */
     public record CustomerWithPassword(Customer customer, String temporaryPassword) {
         @Override
         public String toString() {
@@ -31,18 +31,18 @@ public final class CustomerDtos {
             @NotBlank(message = "Enter an email address.") @Email(message = "Enter a valid email address.")
             @Size(max = 254, message = "Use at most 254 characters.") String email,
             @Pattern(regexp = "^[0-9+ ]{6,20}$", message = "Use 6 to 20 digits, spaces or +.") String phone,
-            // Admin-chosen temporary password (no longer auto-generated). Strength/match are checked in the
-            // service with the same PasswordPolicy the self-service change-password flow uses, not here, so the
-            // message can name the exact rule that failed. Not stripped: PasswordPolicy itself rejects a password
-            // padded with spaces, and silently trimming would let the admin and the customer end up typing
-            // different values without being told.
-            @NotBlank(message = "Enter a temporary password.") String temporaryPassword,
-            @NotBlank(message = "Confirm the temporary password.") String confirmTemporaryPassword) {
+            // Keep the exact password so the shared policy can reject leading or trailing spaces.
+            @NotBlank(message = "Enter a temporary password.") String temporaryPassword) {
 
         public CreateRequest {
             fullName = fullName == null ? null : fullName.strip();
             email = email == null ? null : email.strip();
             phone = phone == null || phone.isBlank() ? null : phone.strip();
+        }
+
+        @Override
+        public String toString() {
+            return "CreateRequest[temporaryPassword=<redacted>]";
         }
     }
 

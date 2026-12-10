@@ -1,5 +1,6 @@
 package com.opalzora.liveview.profile;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -14,8 +15,18 @@ public record Profile(
         UUID id,
         String fullName,
         String email,
+        String username,
         Role role,
         boolean active,
         boolean mustChangePassword,
+        boolean mustCompleteAccountSetup,
+        @JsonIgnore String temporaryPasswordVerifier,
+        @JsonIgnore String setupPasswordVerifier,
         Instant tokensValidAfter,
-        UUID tokensValidSessionId) {}
+        UUID tokensValidSessionId) {
+
+    @Override
+    public String toString() {
+        return "Profile[id=" + id + ", role=" + role + ", active=" + active + "]";
+    }
+}

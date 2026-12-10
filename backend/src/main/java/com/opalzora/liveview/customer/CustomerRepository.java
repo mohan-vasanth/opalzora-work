@@ -15,6 +15,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class CustomerRepository {
 
+    record PasswordResetState(boolean pendingSetup, boolean setupReserved) {}
+
     private static final String SELECT = """
             select p.id, p.full_name, p.email, p.phone, p.is_active, p.must_change_password, p.created_at,
                    (select count(*)::int from liveview.projects pr where pr.customer_id = p.id) as project_count
@@ -32,12 +34,14 @@ public class CustomerRepository {
                 .param("e", email).query(Boolean.class).single());
     }
 
-    public void insert(UUID id, String fullName, String email, String phone) {
+    public void insert(UUID id, String fullName, String email, String phone, String temporaryVerifier) {
         jdbc.sql("""
-                insert into liveview.profiles (id, full_name, email, phone, role, is_active, must_change_password)
-                values (:id, :name, :email, :phone, 'CUSTOMER', true, true)
+                insert into liveview.profiles (id, full_name, email, phone, role, is_active,
+                                               must_change_password, must_complete_account_setup, temporary_password_verifier)
+                values (:id, :name, :email, :phone, 'CUSTOMER', true, true, true, :verifier)
                 """)
                 .param("id", id).param("name", fullName).param("email", email).param("phone", phone)
+                .param("verifier", temporaryVerifier)
                 .update();
     }
 
@@ -83,10 +87,33 @@ public class CustomerRepository {
                 update liveview.profiles
                    set is_active = :active,
                        tokens_valid_after = coalesce(cast(:cutOff as timestamptz), tokens_valid_after),
-                       tokens_valid_session_id = case when cast(:cutOff as timestamptz) is null then tokens_valid_session_id else null end
+                       tokens_valid_session_id = case when cast(:cutOff as timestamptz) is null then tokens_valid_session_id else null end,
+                       setup_session_hash = case when :active then setup_session_hash else null end,
+                       setup_session_expires_at = case when :active then setup_session_expires_at else null end
                  where id = :id and role = 'CUSTOMER'
                 """)
                 .param("active", active).param("cutOff", cutOff).param("id", id).update() == 1;
+    }
+
+    Optional<PasswordResetState> lockForPasswordReset(UUID id) {
+        return jdbc.sql("""
+                select must_complete_account_setup, must_complete_account_setup and username is not null as setup_reserved
+                  from liveview.profiles
+                 where id = :id and role = 'CUSTOMER'
+                   for update
+                """)
+                .param("id", id).query((rs, row) -> new PasswordResetState(
+                        rs.getBoolean("must_complete_account_setup"), rs.getBoolean("setup_reserved"))).optional();
+    }
+
+    boolean replaceTemporarySetupPassword(UUID id, String verifier) {
+        return jdbc.sql("""
+                update liveview.profiles
+                   set temporary_password_verifier = :verifier,
+                       setup_session_hash = null, setup_session_expires_at = null
+                 where id = :id and role = 'CUSTOMER' and must_complete_account_setup and username is null
+                """)
+                .param("id", id).param("verifier", verifier).update() == 1;
     }
 
     /** After an admin sets a temporary password: force a change at next sign-in and end every session. */

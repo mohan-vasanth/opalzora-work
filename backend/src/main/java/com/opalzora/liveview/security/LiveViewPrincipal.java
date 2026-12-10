@@ -12,9 +12,12 @@ public record LiveViewPrincipal(
         UUID id,
         String email,
         String fullName,
+        String username,
         Role role,
         boolean mustChangePassword,
+        boolean mustCompleteAccountSetup,
         UUID sessionId,
+        Instant tokenIssuedAt,
         Instant tokenExpiresAt) {
 
     public boolean isAdmin() {

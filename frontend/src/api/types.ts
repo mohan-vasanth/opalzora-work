@@ -19,8 +19,10 @@ export interface User {
   id: string;
   fullName: string;
   email: string;
+  username: string | null;
   role: Role;
   mustChangePassword: boolean;
+  mustCompleteAccountSetup: boolean;
 }
 
 export interface ProjectListItem {
@@ -174,9 +176,10 @@ export interface LiveViewApi {
   readonly isDemo: boolean;
   // auth
   me(): Promise<User | null>;
-  login(email: string, password: string): Promise<User>;
+  login(identifier: string, password: string): Promise<User>;
   logout(): Promise<void>;
   changePassword(currentPassword: string, newPassword: string): Promise<User>;
+  completeAccountSetup(username: string, newPassword: string, confirmNewPassword: string): Promise<User>;
   // customer data
   listProjects(): Promise<ProjectListItem[]>;
   getSummary(projectId: string): Promise<HomeSummary>;

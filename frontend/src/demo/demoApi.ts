@@ -7,6 +7,7 @@
  * The camera here is a labelled browser-generated TEST PATTERN, not CCTV.
  */
 import { ApiError } from '../api/errors';
+import { newPasswordError, validUsername } from '../app/accountSetup';
 import { isWithinViewingHours } from '../lib/time';
 import type {
   Camera,
@@ -60,17 +61,22 @@ interface DemoAccount {
 
 const accounts: DemoAccount[] = [
   {
-    user: { id: 'demo-u1', fullName: 'Demo Customer', email: 'demo@opalzora.test', role: 'CUSTOMER', mustChangePassword: false },
+    user: { id: 'demo-u1', fullName: 'Demo Customer', email: 'demo@opalzora.test', username: null, role: 'CUSTOMER', mustChangePassword: false, mustCompleteAccountSetup: false },
     password: DEMO_PASSWORD,
     projectIds: ['demo-p1'],
   },
   {
-    user: { id: 'demo-u2', fullName: 'Demo Customer (two projects)', email: 'multi@opalzora.test', role: 'CUSTOMER', mustChangePassword: false },
+    user: { id: 'demo-u2', fullName: 'Demo Customer (two projects)', email: 'multi@opalzora.test', username: null, role: 'CUSTOMER', mustChangePassword: false, mustCompleteAccountSetup: false },
     password: DEMO_PASSWORD,
     projectIds: ['demo-p1', 'demo-p2'],
   },
   {
-    user: { id: 'demo-u3', fullName: 'Demo New Customer', email: 'new@opalzora.test', role: 'CUSTOMER', mustChangePassword: true },
+    user: { id: 'demo-u3', fullName: 'Demo New Customer', email: 'new@opalzora.test', username: null, role: 'CUSTOMER', mustChangePassword: true, mustCompleteAccountSetup: false },
+    password: DEMO_PASSWORD,
+    projectIds: [],
+  },
+  {
+    user: { id: 'demo-u4', fullName: 'Demo Account Setup', email: 'setup@opalzora.test', username: null, role: 'CUSTOMER', mustChangePassword: true, mustCompleteAccountSetup: true },
     password: DEMO_PASSWORD,
     projectIds: [],
   },
@@ -101,8 +107,16 @@ function requireAccount(): DemoAccount {
   return acc;
 }
 
-function requireProject(projectId: string) {
+function requireReadyAccount() {
   const acc = requireAccount();
+  if (acc.user.mustChangePassword || acc.user.mustCompleteAccountSetup) {
+    throw new ApiError('PASSWORD_CHANGE_REQUIRED', 'Complete account setup before continuing.', 403);
+  }
+  return acc;
+}
+
+function requireProject(projectId: string) {
+  const acc = requireReadyAccount();
   // Same rule the backend enforces: a project you don't own simply doesn't exist for you.
   if (!acc.projectIds.includes(projectId)) throw new ApiError('NOT_FOUND', 'Not found', 404);
   const data = projects[projectId];
@@ -313,9 +327,10 @@ export const demoApi: LiveViewApi = {
     return delay(acc ? clone(acc.user) : null, 80);
   },
 
-  async login(email, password) {
+  async login(identifier, password) {
     await delay(null, 250);
-    const acc = accounts.find((a) => a.user.email === email.trim().toLowerCase());
+    const normalized = identifier.trim().toLowerCase();
+    const acc = accounts.find((a) => (a.user.username ?? a.user.email) === normalized);
     if (!acc || acc.password !== password) throw new ApiError('INVALID_CREDENTIALS', 'Invalid credentials', 401);
     setSession(acc.user.id);
     return clone(acc.user);
@@ -328,6 +343,9 @@ export const demoApi: LiveViewApi = {
 
   async changePassword(currentPassword, newPassword) {
     const acc = requireAccount();
+    if (acc.user.mustCompleteAccountSetup) {
+      throw new ApiError('PASSWORD_CHANGE_REQUIRED', 'Complete account setup before continuing.', 403);
+    }
     await delay(null, 250);
     if (acc.password !== currentPassword) {
       throw new ApiError('VALIDATION_FAILED', 'Current password is incorrect.', 400, { currentPassword: 'Current password is incorrect.' });
@@ -337,8 +355,31 @@ export const demoApi: LiveViewApi = {
     return clone(acc.user);
   },
 
-  async listProjects() {
+  async completeAccountSetup(username, newPassword, confirmNewPassword) {
     const acc = requireAccount();
+    if (!acc.user.mustCompleteAccountSetup) {
+      throw new ApiError('FORBIDDEN', 'Account setup is unavailable.', 403);
+    }
+    const normalized = username.trim().toLowerCase();
+    const fields: Record<string, string> = {};
+    if (!validUsername(normalized)) fields.username = 'Enter a valid username.';
+    const passwordError = newPasswordError(newPassword);
+    if (passwordError) fields.newPassword = passwordError;
+    else if (newPassword === acc.password) fields.newPassword = 'Choose a password different from your temporary password.';
+    if (newPassword !== confirmNewPassword) fields.confirmNewPassword = 'The new passwords must match.';
+    if (Object.keys(fields).length) throw new ApiError('VALIDATION_FAILED', 'Check the account setup details.', 400, fields);
+    if (accounts.some((account) => account.user.username === normalized)) {
+      throw new ApiError('CONFLICT', 'Choose a different username.', 409, { username: 'This username is already in use.' });
+    }
+    acc.password = newPassword;
+    acc.user.username = normalized;
+    acc.user.mustChangePassword = false;
+    acc.user.mustCompleteAccountSetup = false;
+    return clone(acc.user);
+  },
+
+  async listProjects() {
+    const acc = requireReadyAccount();
     const list: ProjectListItem[] = acc.projectIds.map((id) => {
       const { project } = projects[id];
       return {

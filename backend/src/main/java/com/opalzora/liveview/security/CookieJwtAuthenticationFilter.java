@@ -18,7 +18,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Authenticates requests from the HttpOnly access-token cookie.
+ * Authenticates requests from the HttpOnly access-token cookie, including restricted setup sessions.
  *
  * Why not Spring's oauth2ResourceServer()? It exempts every request its token resolver recognises from
  * CSRF protection — correct for Authorization headers (browsers never attach them automatically) but
@@ -29,13 +29,16 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class CookieJwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final CookieBearerTokenResolver resolver = new CookieBearerTokenResolver();
+    private final AccountSetupSessions setupSessions;
     private final AuthenticationManager manager;
     private final AuthenticationEntryPoint entryPoint;
 
-    public CookieJwtAuthenticationFilter(JwtDecoder decoder, ProfileJwtConverter converter, AuthenticationEntryPoint entryPoint) {
+    public CookieJwtAuthenticationFilter(JwtDecoder decoder, ProfileJwtConverter converter,
+                                         AccountSetupSessions setupSessions, AuthenticationEntryPoint entryPoint) {
         JwtAuthenticationProvider provider = new JwtAuthenticationProvider(decoder);
         provider.setJwtAuthenticationConverter(converter);
         this.manager = new ProviderManager(provider);
+        this.setupSessions = setupSessions;
         this.entryPoint = entryPoint;
     }
 
@@ -48,7 +51,8 @@ public class CookieJwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         try {
-            Authentication auth = manager.authenticate(new BearerTokenAuthenticationToken(token));
+            Authentication auth = AccountSetupSessions.isSetupToken(token)
+                    ? setupSessions.authenticate(token) : manager.authenticate(new BearerTokenAuthenticationToken(token));
             SecurityContext ctx = SecurityContextHolder.createEmptyContext();
             ctx.setAuthentication(auth);
             SecurityContextHolder.setContext(ctx);

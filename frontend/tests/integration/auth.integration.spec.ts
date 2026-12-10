@@ -45,9 +45,9 @@ test.describe('frontend ↔ backend integration (real API mode)', () => {
 
   test('wrong password and deactivated account get the same generic message', async ({ page }) => {
     await signIn(page, 'customer.a@opalzora.test', 'Not-The-Passw0rd');
-    await expect(page.getByRole('alert')).toHaveText('The email or password is incorrect.');
+    await expect(page.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
     await signIn(page, 'inactive@opalzora.test');
-    await expect(page.getByRole('alert')).toHaveText('The email or password is incorrect.');
+    await expect(page.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
     await expect(page.getByText('SIGN IN', { exact: true })).toBeVisible();
   });
 
@@ -128,7 +128,7 @@ test.describe('frontend ↔ backend integration (real API mode)', () => {
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: /sign out/i }).click();
     await signIn(page, 'new.customer@opalzora.test', TEMP_PASSWORD);
-    await expect(page.getByRole('alert')).toHaveText('The email or password is incorrect.');
+    await expect(page.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
     await signIn(page, 'new.customer@opalzora.test', NEW_PASSWORD);
     await expect(page.getByText('No project is linked to your account yet')).toBeVisible();
   });

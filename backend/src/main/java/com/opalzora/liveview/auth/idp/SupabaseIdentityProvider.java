@@ -121,10 +121,11 @@ public class SupabaseIdentityProvider implements IdentityProvider {
                     .exchange((req, res) -> {
                         HttpStatusCode status = res.getStatusCode();
                         if (status.is2xxSuccessful()) return null;
-                        if (status.value() == 422 || status.value() == 400) {
+                        String code = errorCode(res.getBody());
+                        if (status.is4xxClientError() && "weak_password".equals(code)) {
                             throw new IdpException(IdpException.Kind.WEAK_PASSWORD, "password rejected");
                         }
-                        throw failure(status, errorCode(res.getBody()), IdpException.Kind.UNAVAILABLE, "admin update");
+                        throw failure(status, code, IdpException.Kind.UNAVAILABLE, "admin update");
                     });
         } catch (RestClientException e) {
             throw new IdpException(IdpException.Kind.UNAVAILABLE, e.getClass().getSimpleName());

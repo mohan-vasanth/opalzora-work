@@ -31,7 +31,9 @@ public class AuthCookies {
 
     public void write(HttpServletResponse res, String accessToken, long accessTtlSeconds, String refreshToken) {
         add(res, ACCESS, accessToken, ACCESS_PATH, Duration.ofSeconds(Math.max(1, accessTtlSeconds)));
-        add(res, REFRESH, refreshToken, REFRESH_PATH, props.cookies().refreshMaxAge());
+        // A setup session must replace any full session cookies already in the browser.
+        add(res, REFRESH, refreshToken == null ? "" : refreshToken, REFRESH_PATH,
+                refreshToken == null ? Duration.ZERO : props.cookies().refreshMaxAge());
     }
 
     public void clear(HttpServletResponse res) {

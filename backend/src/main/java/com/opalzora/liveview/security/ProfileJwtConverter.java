@@ -33,6 +33,7 @@ public class ProfileJwtConverter implements Converter<Jwt, AbstractAuthenticatio
 
         Profile p = profiles.findById(userId).orElseThrow(() -> new InvalidBearerTokenException("No profile"));
         if (!p.active()) throw new InvalidBearerTokenException("Account inactive");
+        if (p.mustCompleteAccountSetup()) throw new InvalidBearerTokenException("Account setup is pending");
 
         UUID sessionId = sessionId(jwt);
         if (issuedBeforeCredentialChange(p, jwt.getIssuedAt(), sessionId)) {
@@ -43,7 +44,9 @@ public class ProfileJwtConverter implements Converter<Jwt, AbstractAuthenticatio
         }
 
         return new LiveViewAuthentication(new LiveViewPrincipal(
-                p.id(), p.email(), p.fullName(), p.role(), p.mustChangePassword(), sessionId, jwt.getExpiresAt()));
+                p.id(), p.email(), p.fullName(), p.username(),
+                p.role(), p.mustChangePassword(), false, sessionId, jwt.getIssuedAt(),
+                jwt.getExpiresAt()));
     }
 
     /**

@@ -41,6 +41,19 @@ describe('httpApi', () => {
     expect(JSON.parse(init.body)).toEqual({ email: 'a@b.co', password: 'pw' });
   });
 
+  it('sends a username through the login contract and uses the CSRF-protected setup request', async () => {
+    setCsrfCookie('csrf123');
+    fetchMock.mockResolvedValueOnce(ok({ username: 'my.home' })).mockResolvedValueOnce(ok({ username: 'my.home' }));
+    await httpApi.login('my.home', 'Example123');
+    await httpApi.completeAccountSetup('my.home', 'Example123', 'Example123');
+    expect(calls()).toEqual(['POST /api/auth/login', 'PUT /api/auth/account-setup']);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'my.home', password: 'Example123' });
+    const setup = fetchMock.mock.calls[1][1];
+    expect(setup.credentials).toBe('same-origin');
+    expect(setup.headers['X-XSRF-TOKEN']).toBe('csrf123');
+    expect(JSON.parse(setup.body)).toEqual({ username: 'my.home', newPassword: 'Example123', confirmNewPassword: 'Example123' });
+  });
+
   it('fetches a CSRF token first when the cookie is missing', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url === '/api/auth/csrf') {

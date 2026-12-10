@@ -10,9 +10,10 @@ type AuthState =
 
 interface AuthValue {
   state: AuthState;
-  login(email: string, password: string): Promise<User>;
+  login(identifier: string, password: string): Promise<User>;
   logout(): Promise<void>;
   changePassword(currentPassword: string, newPassword: string): Promise<User>;
+  completeAccountSetup(username: string, newPassword: string, confirmNewPassword: string): Promise<User>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -36,8 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [api]);
 
   const login = useCallback(
-    async (email: string, password: string) => {
-      const user = await api.login(email, password);
+    async (identifier: string, password: string) => {
+      const user = await api.login(identifier, password);
       setState({ status: 'authenticated', user });
       return user;
     },
@@ -66,7 +67,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [api],
   );
 
-  const value = useMemo(() => ({ state, login, logout, changePassword }), [state, login, logout, changePassword]);
+  const completeAccountSetup = useCallback(
+    async (username: string, newPassword: string, confirmNewPassword: string) => {
+      const user = await api.completeAccountSetup(username, newPassword, confirmNewPassword);
+      setState({ status: 'authenticated', user });
+      return user;
+    },
+    [api],
+  );
+
+  const value = useMemo(
+    () => ({ state, login, logout, changePassword, completeAccountSetup }),
+    [state, login, logout, changePassword, completeAccountSetup],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

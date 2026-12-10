@@ -70,10 +70,10 @@ class AuthFlowTest extends IntegrationTestBase {
 
     @Test
     void loginValidatesInput() {
-        TestHttp.Res r = http().post("/api/auth/login", Map.of("email", "not-an-email", "password", ""));
+        TestHttp.Res r = http().post("/api/auth/login", Map.of("email", "invalid@@example.test", "password", ""));
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(r.at("error.fieldErrors.email")).isEqualTo("Enter a valid email address.");
+        assertThat(r.at("error.fieldErrors.email")).isEqualTo("Enter a valid email address or username.");
         assertThat(r.at("error.fieldErrors.password")).isEqualTo("Enter your password.");
     }
 

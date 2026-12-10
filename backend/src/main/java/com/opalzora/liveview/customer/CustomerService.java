@@ -7,6 +7,7 @@ import com.opalzora.liveview.camera.stream.StreamRevocationService;
 import com.opalzora.liveview.auth.idp.IdentityProvider;
 import com.opalzora.liveview.auth.idp.IdpException;
 import com.opalzora.liveview.common.ApiException;
+import com.opalzora.liveview.common.ErrorCode;
 import com.opalzora.liveview.customer.CustomerDtos.Customer;
 import com.opalzora.liveview.customer.CustomerDtos.CustomerWithPassword;
 import com.opalzora.liveview.customer.CustomerDtos.Page;
@@ -16,13 +17,16 @@ import com.opalzora.liveview.security.RateLimiter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class CustomerService {
@@ -35,15 +39,18 @@ public class CustomerService {
     private final RateLimiter rateLimiter;
     private final Clock clock;
     private final StreamRevocationService streams;
+    private final TransactionTemplate passwordResetTransaction;
+    private final BCryptPasswordEncoder passwordVerifier = new BCryptPasswordEncoder();
 
     public CustomerService(CustomerRepository customers, IdentityProvider idp, AuditService audit, RateLimiter rateLimiter, Clock clock,
-                           StreamRevocationService streams) {
+                           StreamRevocationService streams, PlatformTransactionManager transactions) {
         this.customers = customers;
         this.idp = idp;
         this.audit = audit;
         this.rateLimiter = rateLimiter;
         this.clock = clock;
         this.streams = streams;
+        this.passwordResetTransaction = new TransactionTemplate(transactions);
     }
 
     public Page list(String q, int page, int size) {
@@ -55,45 +62,50 @@ public class CustomerService {
         return customers.find(id).orElseThrow(ApiException::notFound);
     }
 
-    public CustomerWithPassword create(CustomerDtos.CreateRequest req, LiveViewPrincipal admin, String ip) {
+    public Customer create(CustomerDtos.CreateRequest req, LiveViewPrincipal admin, String ip) {
         rateLimiter.check("admin-customer-create:" + admin.id(), 60, Duration.ofMinutes(15));
         String email = req.email().toLowerCase(Locale.ROOT);
         if (customers.emailExists(email)) throw ApiException.conflict("email", "A customer with this email already exists.");
 
-        // The admin now chooses the temporary password; it is never generated here. Checked with the same
-        // PasswordPolicy the self-service change-password flow uses (no "current password" to compare against,
-        // so that branch of the policy never fires), plus a confirmation match. PasswordPolicy always keys its
-        // one possible error as "newPassword" (its own field name); remapped here to this request's field name.
+        // The customer's temporary password is a local setup credential. The identity account starts
+        // with a separate random password that is never shared or used for sign-in.
         String temporaryPassword = req.temporaryPassword();
-        Map<String, String> policyProblems = PasswordPolicy.check(null, temporaryPassword);
-        Map<String, String> problems = new LinkedHashMap<>();
-        if (policyProblems.containsKey("newPassword")) problems.put("temporaryPassword", policyProblems.get("newPassword"));
-        if (!temporaryPassword.equals(req.confirmTemporaryPassword())) {
-            problems.put("confirmTemporaryPassword", "Passwords do not match.");
-        }
-        if (!problems.isEmpty()) throw ApiException.validation(problems);
+        String passwordProblem = PasswordPolicy.check(null, temporaryPassword).get("newPassword");
+        if (passwordProblem != null) throw ApiException.validation(Map.of("temporaryPassword", passwordProblem));
+        String temporaryVerifier = passwordVerifier.encode(temporaryPassword);
 
         UUID id;
         try {
-            id = idp.createUser(email, temporaryPassword);
+            id = idp.createUser(email, "Lv1!" + UUID.randomUUID());
         } catch (IdpException e) {
             if (e.kind() == IdpException.Kind.EMAIL_EXISTS) throw ApiException.conflict("email", "A customer with this email already exists.");
             if (e.kind() == IdpException.Kind.WEAK_PASSWORD) {
                 throw ApiException.validation("temporaryPassword", "This password is not allowed. Please choose a stronger one.");
             }
             throw ApiException.unavailable();
+        } catch (RuntimeException ignored) {
+            log.error("Unexpected identity provider failure during customer creation");
+            throw ApiException.unavailable();
         }
         try {
-            customers.insert(id, req.fullName(), email, req.phone());
+            customers.insert(id, req.fullName(), email, req.phone(), temporaryVerifier);
         } catch (RuntimeException e) {
             // Undo the half-finished creation so no orphan sign-in account is left behind.
-            boolean removed = idp.deleteUser(id);
-            log.error("Customer profile insert failed (identity user {} removed: {})", id, removed, e);
-            throw e;
+            boolean removed;
+            try {
+                removed = idp.deleteUser(id);
+            } catch (RuntimeException ignored) {
+                removed = false;
+            }
+            log.error("Customer profile insert failed (identity user {} removed: {})", id, removed);
+            if (e instanceof DuplicateKeyException) {
+                throw ApiException.conflict("email", "A customer with this email already exists.");
+            }
+            throw new ApiException(ErrorCode.SERVER);
         }
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_CREATED, "customer", id.toString(), null,
                 Map.of(), ip));
-        return new CustomerWithPassword(get(id), temporaryPassword);
+        return get(id);
     }
 
     public Customer update(UUID id, CustomerDtos.UpdateRequest req, LiveViewPrincipal admin, String ip) {
@@ -132,14 +144,25 @@ public class CustomerService {
 
     public CustomerWithPassword resetPassword(UUID id, LiveViewPrincipal admin, String ip) {
         rateLimiter.check("admin-customer-reset:" + admin.id(), 60, Duration.ofMinutes(15));
-        get(id);
         String temporaryPassword = TemporaryPassword.generate();
-        try {
-            idp.setPassword(id, temporaryPassword);
-        } catch (IdpException e) {
-            throw ApiException.unavailable();
-        }
-        customers.markTemporaryPassword(id, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+        passwordResetTransaction.executeWithoutResult(status -> {
+            CustomerRepository.PasswordResetState reset = customers.lockForPasswordReset(id).orElseThrow(ApiException::notFound);
+            if (reset.setupReserved()) {
+                throw ApiException.conflict(null, "The customer must resume their first-time account setup before you can reset the password.");
+            }
+            if (reset.pendingSetup()) {
+                if (!customers.replaceTemporarySetupPassword(id, passwordVerifier.encode(temporaryPassword))) {
+                    throw ApiException.unavailable();
+                }
+                return;
+            }
+            try {
+                idp.setPassword(id, temporaryPassword);
+            } catch (RuntimeException ignored) {
+                throw ApiException.unavailable();
+            }
+            customers.markTemporaryPassword(id, CustomerRepository.utc(clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+        });
         streams.revokeUser(id, "PASSWORD_RESET");
         audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_PASSWORD_RESET, "customer", id.toString(), null,
                 Map.of(), ip));

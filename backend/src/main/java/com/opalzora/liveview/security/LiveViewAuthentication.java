@@ -4,13 +4,14 @@ import java.util.List;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
-/** Authentication whose authorities come from liveview.profiles.role (ROLE_ADMIN / ROLE_CUSTOMER). */
+/** Authentication for a profile. Setup sessions have no application role. */
 public class LiveViewAuthentication extends AbstractAuthenticationToken {
 
     private final LiveViewPrincipal principal;
 
     public LiveViewAuthentication(LiveViewPrincipal principal) {
-        super(List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name())));
+        super(principal.mustCompleteAccountSetup() ? List.of()
+                : List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name())));
         this.principal = principal;
         setAuthenticated(true);
     }

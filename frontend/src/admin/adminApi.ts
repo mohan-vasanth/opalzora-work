@@ -48,8 +48,7 @@ export interface AdminApi {
     email: string;
     phone: string | null;
     temporaryPassword: string;
-    confirmTemporaryPassword: string;
-  }): Promise<CustomerWithPassword>;
+  }): Promise<Customer>;
   updateCustomer(id: string, input: { fullName: string; phone: string | null }): Promise<Customer>;
   setCustomerActive(id: string, active: boolean): Promise<{ customer: Customer; providerSynced: boolean }>;
   resetCustomerPassword(id: string): Promise<CustomerWithPassword>;

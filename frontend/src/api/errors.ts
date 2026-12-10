@@ -42,7 +42,7 @@ export function friendlyMessage(e: unknown): string {
     case 'NETWORK':
       return 'Unable to reach Opalzora Live View. Check your internet connection and try again.';
     case 'INVALID_CREDENTIALS':
-      return 'The email or password is incorrect.';
+      return 'The email, username or password is incorrect.';
     case 'ACCOUNT_INACTIVE':
       return 'Your account is not active. Please contact Opalzora.';
     case 'RATE_LIMITED':

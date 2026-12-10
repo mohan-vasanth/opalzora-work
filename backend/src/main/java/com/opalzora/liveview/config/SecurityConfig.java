@@ -3,6 +3,7 @@ package com.opalzora.liveview.config;
 import com.opalzora.liveview.camera.gateway.GatewayAgentService;
 import com.opalzora.liveview.camera.gateway.GatewayAuthFilter;
 import com.opalzora.liveview.camera.media.MediaProperties;
+import com.opalzora.liveview.security.AccountSetupSessions;
 import com.opalzora.liveview.security.CookieJwtAuthenticationFilter;
 import com.opalzora.liveview.security.PasswordChangeRequiredFilter;
 import com.opalzora.liveview.security.ProfileJwtConverter;
@@ -48,6 +49,7 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtDecoder jwtDecoder,
             ProfileJwtConverter profileConverter,
+            AccountSetupSessions setupSessions,
             SecurityErrorWriter errors,
             AppProperties props,
             GatewayAgentService gatewayAgents,
@@ -77,7 +79,8 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 // Cookie token authentication (see CookieJwtAuthenticationFilter for why this is not oauth2ResourceServer()).
-                .addFilterBefore(new CookieJwtAuthenticationFilter(jwtDecoder, profileConverter, errors), AnonymousAuthenticationFilter.class)
+                .addFilterBefore(new CookieJwtAuthenticationFilter(jwtDecoder, profileConverter, setupSessions, errors),
+                        AnonymousAuthenticationFilter.class)
                 // Site gateways: bearer agent token, /api/gateway/** only, grants ROLE_GATEWAY and nothing else.
                 .addFilterBefore(new GatewayAuthFilter(gatewayAgents, media), CookieJwtAuthenticationFilter.class)
                 .exceptionHandling(e -> e.authenticationEntryPoint(errors).accessDeniedHandler(errors))

@@ -1,5 +1,6 @@
 package com.opalzora.liveview.auth;
 
+import com.opalzora.liveview.auth.AuthDtos.AccountSetupRequest;
 import com.opalzora.liveview.auth.AuthDtos.ChangePasswordRequest;
 import com.opalzora.liveview.auth.AuthDtos.CsrfDto;
 import com.opalzora.liveview.auth.AuthDtos.LoginRequest;
@@ -90,6 +91,17 @@ public class AuthController {
                                                @Valid @RequestBody ChangePasswordRequest body,
                                                HttpServletRequest req, HttpServletResponse res) {
         AuthService.Session s = auth.changePassword(user, body.currentPassword(), body.newPassword(), req.getRemoteAddr());
+        cookies.write(res, s.tokens().accessToken(), s.tokens().expiresInSeconds(), s.tokens().refreshToken());
+        noStore(res);
+        return ApiResponse.ok(s.user());
+    }
+
+    @PutMapping("/account-setup")
+    public ApiResponse<UserDto> completeAccountSetup(@AuthenticationPrincipal LiveViewPrincipal user,
+                                                     @Valid @RequestBody AccountSetupRequest body,
+                                                     HttpServletRequest req, HttpServletResponse res) {
+        String setupToken = AuthCookies.read(req, AuthCookies.ACCESS).orElse(null);
+        AuthService.Session s = auth.completeAccountSetup(user, setupToken, body, req.getRemoteAddr());
         cookies.write(res, s.tokens().accessToken(), s.tokens().expiresInSeconds(), s.tokens().refreshToken());
         noStore(res);
         return ApiResponse.ok(s.user());

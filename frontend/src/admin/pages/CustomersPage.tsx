@@ -1,24 +1,22 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ErrorState, Icon } from '../../components/ui';
 import { useAsync } from '../../lib/useAsync';
 import { PageHeader } from '../AdminLayout';
 import { useAdminApi } from '../adminApi';
 import { Field, Pager, Skeleton, StatusBadge, useDebounced } from '../ui/Controls';
 import { useToast } from '../ui/Feedback';
-import { CustomerFormModal, TempPasswordDialog } from './customerParts';
+import { CustomerFormModal } from './customerParts';
 
 const PAGE_SIZE = 20;
 
 export function CustomersPage() {
   const api = useAdminApi();
   const toast = useToast();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(0);
-  const [reveal, setReveal] = useState<{ name: string; email: string; password: string } | null>(null);
   const creating = params.get('new') === '1';
 
   const list = useAsync(() => api.listCustomers({ q: q || undefined, page, size: PAGE_SIZE }), [api, q, page], { keepPrevious: true });
@@ -95,20 +93,10 @@ export function CustomersPage() {
       {creating && (
         <CustomerFormModal
           onClose={closeForm}
-          onSaved={({ customer, temporaryPassword }) => {
+          onSaved={(customer) => {
             closeForm();
             toast.success(`Customer ${customer.fullName} created.`);
-            if (temporaryPassword) setReveal({ name: customer.fullName, email: customer.email, password: temporaryPassword });
             list.reload();
-          }}
-        />
-      )}
-      {reveal && (
-        <TempPasswordDialog
-          {...reveal}
-          onClose={() => {
-            setReveal(null);
-            navigate('/admin/customers', { replace: true });
           }}
         />
       )}

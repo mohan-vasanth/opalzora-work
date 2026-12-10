@@ -8,6 +8,8 @@ const NEW_PASSWORD = 'Brand-New-Home-2027';
 const RUN = Date.now().toString().slice(-6);
 const MAIN = { name: `Meena Subramani ${RUN}`, email: `meena.${RUN}@opalzora.test`, password: '' };
 const SCRATCH = { name: `Karthik Rao ${RUN}`, email: `karthik.${RUN}@opalzora.test`, password: '' };
+const MAIN_USERNAME = `meena.${RUN}`;
+const SCRATCH_USERNAME = `karthik.${RUN}`;
 const PROJECT = `Subramani Residence ${RUN}`;
 const shot = (name: string) => path.join('tests', 'screenshots', 'admin', `${name}.png`);
 
@@ -40,14 +42,13 @@ async function createCustomer(page: Page, c: { name: string; email: string; pass
   await page.getByLabel('Phone (optional)').fill('98765 43210');
   const temporaryPassword = c.password || `FirstLogin-${RUN}-${c.email.slice(0, 3)}`;
   await page.getByLabel('Temporary password', { exact: true }).fill(temporaryPassword);
-  await page.getByLabel('Confirm temporary password').fill(temporaryPassword);
+  const response = page.waitForResponse((res) => res.url().endsWith('/api/admin/customers') && res.request().method() === 'POST');
   await page.getByRole('button', { name: 'Create customer' }).click();
-  const secret = page.getByTestId('temp-password');
-  await expect(secret).toBeVisible();
-  // the admin's own entry is shown back, not a server-generated value
-  await expect(secret).toHaveText(temporaryPassword);
+  const created = await response;
+  expect(created.ok()).toBe(true);
+  expect((await created.json()).data).not.toHaveProperty('temporaryPassword');
+  await expect(page.getByRole('dialog', { name: 'New customer' })).toHaveCount(0);
   c.password = temporaryPassword;
-  await page.getByRole('button', { name: 'I have saved it' }).click();
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -97,7 +98,7 @@ test.describe('admin dashboard — access', () => {
 });
 
 test.describe('admin dashboard — customers', () => {
-  test('create a customer: the temporary password appears once and is not kept anywhere', async ({ page }) => {
+  test('create a customer without returning or retaining its temporary password', async ({ page }) => {
     await asAdmin(page);
     await createCustomer(page, MAIN);
     expect(MAIN.password.length).toBeGreaterThanOrEqual(10);
@@ -123,23 +124,16 @@ test.describe('admin dashboard — customers', () => {
     await page.getByLabel('Full name').fill('Duplicate Person');
     await page.getByLabel('Email (sign-in)').fill(MAIN.email.toUpperCase());
     await page.getByLabel('Temporary password', { exact: true }).fill('DupPersonPw1');
-    await page.getByLabel('Confirm temporary password').fill('DupPersonPw1');
     await page.getByRole('button', { name: 'Create customer' }).click();
     await expect(page.getByText('A customer with this email already exists.')).toBeVisible();
   });
 
-  test('a mismatched or weak temporary password is rejected before the server is asked', async ({ page }) => {
+  test('a weak temporary password is rejected before the server is asked', async ({ page }) => {
     await asAdmin(page, '/admin/customers');
     await page.getByRole('button', { name: /New customer/ }).click();
     await page.getByLabel('Full name').fill('Password Check Person');
     await page.getByLabel('Email (sign-in)').fill(`pwcheck.${RUN}@opalzora.test`);
-    await page.getByLabel('Temporary password', { exact: true }).fill('FirstLogin42');
-    await page.getByLabel('Confirm temporary password').fill('SomethingElse99');
-    await page.getByRole('button', { name: 'Create customer' }).click();
-    await expect(page.getByText('Passwords do not match.')).toBeVisible();
-
     await page.getByLabel('Temporary password', { exact: true }).fill('short1');
-    await page.getByLabel('Confirm temporary password').fill('short1');
     await page.getByRole('button', { name: 'Create customer' }).click();
     await expect(page.getByText('Not yet done: At least 10')).toBeVisible(); // the live checklist, not a server round-trip
   });
@@ -170,9 +164,14 @@ test.describe('admin dashboard — customers', () => {
 
     const other = await (await browser.newContext()).newPage();
     await signIn(other, SCRATCH.email, oldPassword);
-    await expect(other.getByRole('alert')).toHaveText('The email or password is incorrect.');
+    await expect(other.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
     await signIn(other, SCRATCH.email, SCRATCH.password);
-    await expect(other.getByRole('heading', { name: 'Set your password' })).toBeVisible(); // forced change
+    await expect(other.getByRole('heading', { name: 'First-Time Account Setup' })).toBeVisible();
+    await other.getByLabel('New Username').fill(SCRATCH_USERNAME);
+    await other.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
+    await other.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
+    await other.getByRole('button', { name: 'Complete account setup' }).click();
+    await expect(other.getByText('No project is linked to your account yet')).toBeVisible();
     await other.context().close();
   });
 
@@ -198,7 +197,7 @@ test.describe('admin dashboard — customers', () => {
     await cust.reload();                                  // the open customer session is refused at once
     await expect(cust.getByText('SIGN IN', { exact: true })).toBeVisible();
     await signIn(cust, 'customer.b@opalzora.test');
-    await expect(cust.getByRole('alert')).toHaveText('The email or password is incorrect.');
+    await expect(cust.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
 
     await page.getByRole('button', { name: 'Reactivate' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reactivate' }).click();
@@ -613,13 +612,29 @@ test.describe('admin dashboard — cameras', () => {
 });
 
 test.describe('the customer sees what the admin entered', () => {
-  test('first sign-in forces a password change; then the project, photo, report and inspection are all there', async ({ page }) => {
+  test('first sign-in forces setup and the new username reaches the same customer projects and content', async ({ page }) => {
     await signIn(page, MAIN.email, MAIN.password);
-    await expect(page.getByRole('heading', { name: 'Set your password' })).toBeVisible();
-    await page.getByLabel('Temporary password', { exact: true }).fill(MAIN.password);
-    await page.getByLabel('New password', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByLabel('Confirm new password', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByRole('button', { name: 'Save new password' }).click();
+    await expect(page.getByRole('heading', { name: 'First-Time Account Setup' })).toBeVisible();
+    await page.goto('/account/password');
+    await expect(page.getByRole('heading', { name: 'First-Time Account Setup' })).toBeVisible();
+    expect(await page.evaluate(async () => (await fetch('/api/projects')).status)).toBe(403);
+
+    await page.getByLabel('New Username').fill(SCRATCH_USERNAME.toUpperCase());
+    await page.getByLabel('New Password', { exact: true }).fill(NEW_PASSWORD);
+    await page.getByLabel('Confirm New Password', { exact: true }).fill(NEW_PASSWORD);
+    await page.getByRole('button', { name: 'Complete account setup' }).click();
+    await expect(page.getByLabel('New Username')).toHaveAttribute('aria-invalid', 'true');
+    await page.getByLabel('New Username').fill(MAIN_USERNAME);
+    await page.getByRole('button', { name: 'Complete account setup' }).click();
+    await expect(page.getByText(PROJECT, { exact: true })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('menuitem', { name: /sign out/i }).click();
+    await signIn(page, MAIN.email, MAIN.password);
+    await expect(page.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
+    await signIn(page, MAIN.email, NEW_PASSWORD);
+    await expect(page.getByRole('alert')).toHaveText('The email, username or password is incorrect.');
+    await signIn(page, MAIN_USERNAME.toUpperCase(), NEW_PASSWORD);
     await expect(page.getByText(PROJECT, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('progressbar', { name: /Current stage/ })).toHaveAttribute('aria-valuenow', '21');
 

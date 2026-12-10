@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { friendlyMessage } from '../api/errors';
+import { pendingAccountPath, validUsername } from '../app/accountSetup';
 import { useApi } from '../app/ApiContext';
 import { useAuth } from '../app/AuthContext';
 import { GoldBadge, TitleBlock } from '../components/Brand';
@@ -16,7 +17,7 @@ export function LoginPage() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,20 +27,21 @@ export function LoginPage() {
   if (state.status === 'loading') return <PageLoading />;
   // An admin who did not ask for a specific page lands on the dashboard; customers are unaffected.
   const landing = (role: string) => (role === 'ADMIN' && from === '/' ? '/admin' : from);
-  if (state.status === 'authenticated' && !busy) return <Navigate to={state.user.mustChangePassword ? '/account/password' : landing(state.user.role)} replace />;
+  if (state.status === 'authenticated' && !busy) return <Navigate to={pendingAccountPath(state.user) ?? landing(state.user.role)} replace />;
 
-  const emailErr = touched && !EMAIL_RE.test(email.trim()) ? 'Enter a valid email address.' : null;
+  const validIdentifier = EMAIL_RE.test(identifier.trim()) || validUsername(identifier);
+  const identifierErr = touched && !validIdentifier ? 'Enter a valid email address or username.' : null;
   const passErr = touched && !password ? 'Enter your password.' : null;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!EMAIL_RE.test(email.trim()) || !password) return;
+    if (!validIdentifier || !password) return;
     setBusy(true);
     setError(null);
     try {
-      const user = await login(email.trim(), password);
-      navigate(user.mustChangePassword ? '/account/password' : landing(user.role), { replace: true });
+      const user = await login(identifier.trim(), password);
+      navigate(pendingAccountPath(user) ?? landing(user.role), { replace: true });
     } catch (err) {
       setError(friendlyMessage(err));
       setPassword('');
@@ -65,22 +67,23 @@ export function LoginPage() {
             </div>
           )}
           <div className="field">
-            <label htmlFor="email">Email</label>
+            <label htmlFor="identifier">Email or username</label>
             <div className="in">
               <input
-                id="email"
-                type="email"
+                id="identifier"
+                type="text"
                 autoComplete="username"
-                inputMode="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                aria-invalid={!!emailErr}
-                aria-describedby={emailErr ? 'email-err' : undefined}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                aria-invalid={!!identifierErr}
+                aria-describedby={identifierErr ? 'identifier-err' : undefined}
               />
             </div>
-            {emailErr && (
-              <span className="err" id="email-err">
-                {emailErr}
+            {identifierErr && (
+              <span className="err" id="identifier-err">
+                {identifierErr}
               </span>
             )}
           </div>
@@ -110,6 +113,7 @@ export function LoginPage() {
           <button className="btn" type="submit" disabled={busy}>
             {busy ? 'Signing in…' : 'Sign in'} {!busy && <Icon name="arrow" />}
           </button>
+          <p className="help">For first-time customer setup, use your registered email and temporary password. After setup, use your username.</p>
           <p className="help">
             Forgot your password or need access? Please contact Opalzora on <b>{COMPANY.phone}</b>.
           </p>
@@ -122,6 +126,8 @@ export function LoginPage() {
               <code>multi@opalzora.test</code> — two projects
               <br />
               <code>new@opalzora.test</code> — must change password, no project
+              <br />
+              <code>setup@opalzora.test</code> — first-time account setup
             </div>
           )}
         </form>

@@ -67,8 +67,21 @@ public final class SupabaseD1Inspection {
                 select n.nspname, count(*) as functions_executable_by_public from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname in ('public','extensions') and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE')) group by 1""");
         QUERIES.put("Q7d table grants to PUBLIC/anon/authenticated", """
-                select grantee, table_schema, count(*) from information_schema.role_table_grants
-                where grantee in ('PUBLIC','anon','authenticated') and table_schema not in ('information_schema','pg_catalog') group by 1,2 order by 2,1""");
+                SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname::text END AS grantee,
+                       n.nspname AS table_schema,
+                       count(*) AS privilege_rows
+                FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                CROSS JOIN LATERAL pg_catalog.aclexplode(
+                    coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))
+                ) AS a
+                LEFT JOIN pg_catalog.pg_roles r ON r.oid = a.grantee
+                WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                  AND c.relpersistence <> 't'
+                  AND n.nspname NOT IN ('information_schema', 'pg_catalog')
+                  AND (a.grantee = 0 OR r.rolname IN ('anon', 'authenticated'))
+                GROUP BY 1, 2
+                ORDER BY 2, 1;""");
         QUERIES.put("Q8 storage policies in full", """
                 select policyname, permissive, roles, cmd, qual, with_check from pg_policies where schemaname = 'storage' order by tablename, policyname""");
         QUERIES.put("Q9a event triggers", "select evtname, evtevent, evtfoid::regproc from pg_event_trigger");
@@ -87,48 +100,75 @@ public final class SupabaseD1Inspection {
                 select coalesce(raw_app_meta_data->>'provider','(none)') as provider, count(*) from auth.users group by 1""");
     }
 
-    public static void main(String[] args) throws SQLException {
+    public static void main(String[] args) {
         String url = require("SUPABASE_DB_URL");
         String user = require("SUPABASE_DB_USER");
         String password = require("SUPABASE_DB_PASSWORD");
 
         System.out.println("Connecting read-only (connection details are not printed)...");
-        try (Connection c = DriverManager.getConnection(url, user, password)) {
+        Connection c;
+        try {
+            c = DriverManager.getConnection(url, user, password);
+        } catch (SQLException ignored) {
+            var failure = new IllegalStateException(
+                    "Database connection failed. Connection details have been suppressed.");
+            failure.setStackTrace(new StackTraceElement[0]);
+            throw failure;
+        }
+        boolean inspectionFailed = false;
+        try (c) {
             c.setReadOnly(true);
-            c.setAutoCommit(false); // every statement below runs inside one READ ONLY transaction, rolled back at the end
-            try (Statement setRo = c.createStatement()) {
-                setRo.execute("set transaction read only");
-            }
-            for (Map.Entry<String, String> q : QUERIES.entrySet()) {
-                System.out.println();
-                System.out.println("== " + q.getKey() + " ==");
-                try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(q.getValue())) {
-                    printResultSet(rs);
-                } catch (SQLException e) {
-                    System.out.println("  (skipped: " + e.getMessage() + ")");
+            c.setAutoCommit(false);
+            try {
+                try (Statement setRo = c.createStatement()) {
+                    setRo.execute("set transaction read only");
                 }
+                for (Map.Entry<String, String> q : QUERIES.entrySet()) {
+                    String queryId = q.getKey().split(" ", 2)[0];
+                    String output;
+                    try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(q.getValue())) {
+                        output = formatResultSet(rs);
+                    } catch (SQLException ignored) {
+                        System.out.println("FAILED " + queryId);
+                        inspectionFailed = true;
+                        break;
+                    }
+                    System.out.println();
+                    System.out.println("== " + q.getKey() + " ==");
+                    System.out.print(output);
+                    System.out.println("OK " + queryId);
+                }
+            } finally {
+                c.rollback();
             }
-            c.rollback(); // belt-and-braces: nothing here should ever write, and nothing is committed either way
+        } catch (SQLException ignored) {
+            inspectionFailed = true;
+        }
+        if (inspectionFailed) {
+            var failure = new IllegalStateException("Database inspection incomplete. Details have been suppressed.");
+            failure.setStackTrace(new StackTraceElement[0]);
+            throw failure;
         }
         System.out.println();
-        System.out.println("Done. Review this output against docs/supabase-deployment-readiness.md §3.4 (stop conditions)");
+        System.out.println("Complete. All " + QUERIES.size() + " queries succeeded.");
+        System.out.println("Review this output against docs/supabase-deployment-readiness.md §3.4 (stop conditions)");
         System.out.println("before sharing it or approving anything further.");
     }
 
-    private static void printResultSet(ResultSet rs) throws SQLException {
+    private static String formatResultSet(ResultSet rs) throws SQLException {
         ResultSetMetaData md = rs.getMetaData();
         int cols = md.getColumnCount();
-        int rows = 0;
+        StringBuilder output = new StringBuilder();
         while (rs.next()) {
-            rows++;
             StringBuilder line = new StringBuilder("  ");
             for (int i = 1; i <= cols; i++) {
                 if (i > 1) line.append(" | ");
                 line.append(md.getColumnLabel(i)).append('=').append(rs.getString(i));
             }
-            System.out.println(line);
+            output.append(line).append(System.lineSeparator());
         }
-        if (rows == 0) System.out.println("  (no rows)");
+        if (output.length() == 0) output.append("  (no rows)").append(System.lineSeparator());
+        return output.toString();
     }
 
     private static String require(String envVar) {

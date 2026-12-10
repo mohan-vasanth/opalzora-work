@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { pendingAccountPath } from '../app/accountSetup';
 import { useAuth } from '../app/AuthContext';
 import { ProjectProvider, useProjects } from '../app/ProjectContext';
 import { Header } from '../components/Header';
@@ -6,14 +7,15 @@ import { NavBar } from '../components/NavBar';
 import { EmptyState, ErrorState, PageLoading } from '../components/ui';
 import { COMPANY } from '../config';
 
-/** Requires a signed-in user; forces the first-login password change before anything else. */
+/** Requires a signed-in user and directs pending accounts to the appropriate setup screen. */
 export function RequireAuth() {
   const { state } = useAuth();
   const location = useLocation();
   if (state.status === 'loading') return <PageLoading />;
   if (state.status === 'anonymous') return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (state.user.mustChangePassword && location.pathname !== '/account/password') {
-    return <Navigate to="/account/password" replace />;
+  const pendingPath = pendingAccountPath(state.user);
+  if (pendingPath && location.pathname !== pendingPath) {
+    return <Navigate to={pendingPath} replace />;
   }
   return <Outlet />;
 }

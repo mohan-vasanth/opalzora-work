@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 /** Phase 4A — admin customer management. */
 class CustomerAdminTest extends IntegrationTestBase {
@@ -16,12 +17,12 @@ class CustomerAdminTest extends IntegrationTestBase {
     private static final String ADMIN_SET_PASSWORD = "Admin-Set-Pw-2026";
 
     private static Map<String, String> newCustomer(String email) {
-        return newCustomer(email, ADMIN_SET_PASSWORD, ADMIN_SET_PASSWORD);
+        return newCustomer(email, ADMIN_SET_PASSWORD);
     }
 
-    private static Map<String, String> newCustomer(String email, String password, String confirm) {
+    private static Map<String, String> newCustomer(String email, String password) {
         return Map.of("fullName", "Priya Raman (test)", "email", email, "phone", "98765 43210",
-                "temporaryPassword", password, "confirmTemporaryPassword", confirm);
+                "temporaryPassword", password);
     }
 
     private TestHttp admin() {
@@ -64,43 +65,43 @@ class CustomerAdminTest extends IntegrationTestBase {
     // ------------------------------------------------------------------ create
 
     @Test
-    void adminCreatesACustomerWithAManuallyEnteredTemporaryPasswordWhoMustChangeItAtFirstLogin() {
+    void adminCreatesACustomerWithAManuallyEnteredTemporaryPasswordWhoMustCompleteAccountSetup() {
         TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("Priya.Raman@Opalzora.test"));
         assertThat(r.status()).isEqualTo(201);
-        assertThat(r.at("data.customer.email")).isEqualTo("priya.raman@opalzora.test");
-        assertThat(r.at("data.customer.active")).isEqualTo(true);
-        assertThat(r.at("data.customer.mustChangePassword")).isEqualTo(true);
-        assertThat(r.at("data.customer.projectCount")).isEqualTo(0);
+        assertThat(r.at("data.email")).isEqualTo("priya.raman@opalzora.test");
+        assertThat(r.at("data.active")).isEqualTo(true);
+        assertThat(r.at("data.mustChangePassword")).isEqualTo(true);
+        assertThat(r.at("data.projectCount")).isEqualTo(0);
         assertThat(r.headers().firstValue("Cache-Control")).hasValue("no-store");
 
-        // The response echoes back exactly the password the admin typed — nothing is generated on the server.
-        assertThat(r.at("data.temporaryPassword")).isEqualTo(ADMIN_SET_PASSWORD);
-        assertThat(AUTH.passwordOf(UUID.fromString((String) r.at("data.customer.id")))).isEqualTo(ADMIN_SET_PASSWORD);
+        assertThat(r.raw()).doesNotContain("temporaryPassword", ADMIN_SET_PASSWORD);
+        assertThat(AUTH.passwordOf(UUID.fromString((String) r.at("data.id")))).isNotBlank().isNotEqualTo(ADMIN_SET_PASSWORD);
 
-        // The customer signs in with it and is forced to change it.
         TestHttp customer = http();
         TestHttp.Res login = customer.login("priya.raman@opalzora.test", ADMIN_SET_PASSWORD);
         assertThat(login.status()).isEqualTo(200);
         assertThat(login.at("data.role")).isEqualTo("CUSTOMER");
         assertThat(login.at("data.mustChangePassword")).isEqualTo(true);
-        // Direct API access to an ordinary customer-reachable endpoint cannot bypass the forced-change screen
-        // (an admin-only endpoint would already answer 403 for a customer regardless of this flag, so that is
-        // not a meaningful check here; /api/projects is reachable by a customer whose password is current).
-        assertThat(customer.get("/api/projects").code()).isEqualTo("PASSWORD_CHANGE_REQUIRED");
+        assertThat(login.at("data.mustCompleteAccountSetup")).isEqualTo(true);
+        assertThat(login.at("data.username")).isNull();
+        assertThat(customer.get("/api/projects").status()).isEqualTo(403);
+        assertThat(customer.put("/api/auth/password", Map.of("currentPassword", ADMIN_SET_PASSWORD,
+                "newPassword", "Brand-New-Passw0rd")).status()).isEqualTo(403);
+        assertThat(customer.post("/api/auth/refresh", null).status()).isEqualTo(401);
     }
 
     @Test
-    void mismatchedPasswordConfirmationIsRejectedAndCreatesNothing() {
-        TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("mismatch@opalzora.test", "First-Login-Pw1", "Different-Pw-99"));
+    void aMissingTemporaryPasswordIsRejectedAndCreatesNothing() {
+        TestHttp.Res r = admin().post("/api/admin/customers", Map.of("fullName", "Missing Password", "email", "missing@opalzora.test"));
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(r.at("error.fieldErrors.confirmTemporaryPassword")).isEqualTo("Passwords do not match.");
-        assertThat(AUTH.userExists("mismatch@opalzora.test")).isFalse();
+        assertThat(r.at("error.fieldErrors.temporaryPassword")).isEqualTo("Enter a temporary password.");
+        assertThat(AUTH.userExists("missing@opalzora.test")).isFalse();
     }
 
     @Test
     void aWeakTemporaryPasswordIsRejectedByTheSamePolicyAsASelfServiceChange() {
-        TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("weak@opalzora.test", "short1", "short1"));
+        TestHttp.Res r = admin().post("/api/admin/customers", newCustomer("weak@opalzora.test", "short1"));
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(r.at("error.fieldErrors.temporaryPassword")).isEqualTo("Use at least 10 characters.");
@@ -108,37 +109,51 @@ class CustomerAdminTest extends IntegrationTestBase {
     }
 
     @Test
-    void theAdminSetTemporaryPasswordStopsWorkingAfterTheCustomerChangesIt() {
-        admin().post("/api/admin/customers", newCustomer("firstlogin@opalzora.test"));
+    void firstTimeAccountSetupEnablesUsernameLoginAndInvalidatesTheTemporaryPassword() {
+        assertThat(admin().post("/api/admin/customers", newCustomer("firstlogin@opalzora.test")).status()).isEqualTo(201);
         TestHttp customer = http();
-        customer.login("firstlogin@opalzora.test", ADMIN_SET_PASSWORD);
-        TestHttp.Res changed = customer.put("/api/auth/password",
-                Map.of("currentPassword", ADMIN_SET_PASSWORD, "newPassword", "Brand-New-Passw0rd"));
+        assertThat(customer.login("firstlogin@opalzora.test", ADMIN_SET_PASSWORD).status()).isEqualTo(200);
+        TestHttp.Res changed = customer.put("/api/auth/account-setup", Map.of("username", "First.Customer",
+                "newPassword", "Brand-New-Passw0rd", "confirmNewPassword", "Brand-New-Passw0rd"));
         assertThat(changed.status()).isEqualTo(200);
+        assertThat(changed.at("data.username")).isEqualTo("first.customer");
+        assertThat(changed.at("data.mustCompleteAccountSetup")).isEqualTo(false);
         assertThat(changed.at("data.mustChangePassword")).isEqualTo(false);
+        assertThat(changed.raw()).doesNotContain("Brand-New-Passw0rd", ADMIN_SET_PASSWORD);
+        assertThat(customer.get("/api/projects").status()).isEqualTo(200);
+        assertThat(customer.get("/api/projects/" + PROJECT_B1).status()).isEqualTo(404);
 
-        // the old (admin-set) temporary password no longer works
+        assertThat(http().login("first.customer", ADMIN_SET_PASSWORD).status()).isEqualTo(401);
         assertThat(http().login("firstlogin@opalzora.test", ADMIN_SET_PASSWORD).status()).isEqualTo(401);
-        pauseOneSecond(); // token times have 1 s precision; a session from the same second as the cut-off is refused
-        // the new password works, and the customer is no longer forced through the change screen
-        TestHttp.Res freshLogin = http().login("firstlogin@opalzora.test", "Brand-New-Passw0rd");
+        assertThat(http().login("firstlogin@opalzora.test", "Brand-New-Passw0rd").status()).isEqualTo(401);
+        TestHttp fresh = http();
+        TestHttp.Res freshLogin = fresh.login("first.customer", "Brand-New-Passw0rd");
         assertThat(freshLogin.status()).isEqualTo(200);
         assertThat(freshLogin.at("data.mustChangePassword")).isEqualTo(false);
+        assertThat(freshLogin.at("data.email")).isEqualTo("firstlogin@opalzora.test");
+        assertThat(fresh.get("/api/projects").status()).isEqualTo(200);
+        assertThat(jdbc.sql("""
+                select temporary_password_verifier is null and setup_password_verifier is null and setup_session_hash is null
+                from liveview.profiles where email = 'firstlogin@opalzora.test'
+                """).query(Boolean.class).single()).isTrue();
+        assertThat(http().login("customer.a@opalzora.test", PASSWORD).status()).isEqualTo(200);
+        assertThat(http().login("admin@opalzora.test", PASSWORD).status()).isEqualTo(200);
     }
 
     @Test
-    void temporaryPasswordIsNeverStoredOrLogged() {
-        String id = (String) admin().post("/api/admin/customers", newCustomer("nolog@opalzora.test")).at("data.customer.id");
+    void creationAndProfileResponsesAndAuditDoNotContainTheTemporaryPassword() {
+        TestHttp.Res created = admin().post("/api/admin/customers", newCustomer("nolog@opalzora.test"));
+        String id = (String) created.at("data.id");
         TestHttp.Res again = admin().get("/api/admin/customers/" + id);
-        assertThat(again.raw()).doesNotContain("temporaryPassword");
+        assertThat(created.raw()).doesNotContain("temporaryPassword", ADMIN_SET_PASSWORD);
+        assertThat(again.raw()).doesNotContain("temporaryPassword", ADMIN_SET_PASSWORD);
 
-        // nothing in the database or the audit trail contains it
-        String temporary = AUTH.passwordOf(UUID.fromString(id));
-        assertThat(temporary).isNotBlank();
-        assertThat(auditRows()).extracting(row -> String.valueOf(row.get("details")) + row.get("entity_id")).noneMatch(s -> s.contains(temporary));
-        Long dbHits = jdbc.sql("select count(*) from liveview.profiles where full_name like :t or email like :t or phone like :t")
-                .param("t", "%" + temporary + "%").query(Long.class).single();
-        assertThat(dbHits).isZero();
+        String verifier = jdbc.sql("select temporary_password_verifier from liveview.profiles where id = :id")
+                .param("id", UUID.fromString(id)).query(String.class).single();
+        assertThat(verifier).isNotBlank().isNotEqualTo(ADMIN_SET_PASSWORD);
+        assertThat(new BCryptPasswordEncoder().matches(ADMIN_SET_PASSWORD, verifier)).isTrue();
+        assertThat(auditRows()).extracting(row -> String.valueOf(row.get("details")) + row.get("entity_id"))
+                .noneMatch(s -> s.contains(ADMIN_SET_PASSWORD) || s.contains(verifier));
         assertThat(auditActions()).contains("CUSTOMER_CREATED");
     }
 
@@ -323,6 +338,26 @@ class CustomerAdminTest extends IntegrationTestBase {
         assertThat(fresh.get("/api/projects").code()).isEqualTo("PASSWORD_CHANGE_REQUIRED");
         assertThat(auditActions()).contains("CUSTOMER_PASSWORD_RESET");
         assertThat(auditRows()).extracting(row -> String.valueOf(row.get("details"))).noneMatch(s -> s.contains(temporary));
+    }
+
+    @Test
+    void adminCanResetBeforeSetupBeginsAndTheCustomerStillMustChooseAUsername() {
+        TestHttp admin = admin();
+        String email = "reset-before-setup@opalzora.test";
+        TestHttp.Res created = admin.post("/api/admin/customers", Map.of("fullName", "Customer Without Phone",
+                "email", email, "temporaryPassword", ADMIN_SET_PASSWORD));
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.at("data.phone")).isNull();
+
+        TestHttp oldSession = http();
+        assertThat(oldSession.login(email, ADMIN_SET_PASSWORD).status()).isEqualTo(200);
+        TestHttp.Res reset = admin.post("/api/admin/customers/" + created.at("data.id") + "/reset-password", null);
+        assertThat(reset.status()).isEqualTo(200);
+        assertThat(http().login(email, ADMIN_SET_PASSWORD).status()).isEqualTo(401);
+        assertThat(oldSession.get("/api/auth/me").status()).isEqualTo(401);
+        TestHttp.Res login = http().login(email, (String) reset.at("data.temporaryPassword"));
+        assertThat(login.status()).isEqualTo(200);
+        assertThat(login.at("data.mustCompleteAccountSetup")).isEqualTo(true);
     }
 
     @Test

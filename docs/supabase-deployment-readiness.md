@@ -120,7 +120,21 @@ select nspname, nspacl from pg_namespace where nspname in ('public','storage','a
 select defaclnamespace::regnamespace, defaclrole::regrole, defaclobjtype, defaclacl from pg_default_acl;
 select n.nspname, count(*) as functions_executable_by_public from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname in ('public','extensions') and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE')) group by 1;
-select grantee, table_schema, count(*) from information_schema.role_table_grants where grantee in ('PUBLIC','anon','authenticated') and table_schema not in ('information_schema','pg_catalog') group by 1,2 order by 2,1;
+SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname::text END AS grantee,
+       n.nspname AS table_schema,
+       count(*) AS privilege_rows
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL pg_catalog.aclexplode(
+    coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))
+) AS a
+LEFT JOIN pg_catalog.pg_roles r ON r.oid = a.grantee
+WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  AND c.relpersistence <> 't'
+  AND n.nspname NOT IN ('information_schema', 'pg_catalog')
+  AND (a.grantee = 0 OR r.rolname IN ('anon', 'authenticated'))
+GROUP BY 1, 2
+ORDER BY 2, 1;
 -- Q8 storage policies in full (R6-03)
 select policyname, permissive, roles, cmd, qual, with_check from pg_policies where schemaname = 'storage' order by tablename, policyname;
 -- Q9 things that could change behaviour behind our back

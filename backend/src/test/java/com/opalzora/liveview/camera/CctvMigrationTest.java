@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Validates migration 3 (supabase/migrations/..._liveview_cctv.sql). All three migrations are applied to a separate
+ * Validates migration 3 (supabase/migrations/..._liveview_cctv.sql). The migrations are applied to a separate
  * throwaway PostgreSQL that exists only for this test; Supabase never sees them.
  */
 class CctvMigrationTest {
@@ -40,7 +40,8 @@ class CctvMigrationTest {
         run(resource("db/supabase-stub.sql"));
         List<Path> migrations = files("migrations");
         assertThat(migrations).extracting(p -> p.getFileName().toString()).as("migrations in apply order")
-                .endsWith("20261203120000_liveview_cctv.sql");
+                .containsSubsequence("20261202120000_liveview_schema.sql", "20261202120100_liveview_security.sql",
+                        "20261203120000_liveview_cctv.sql", "20261210120000_liveview_customer_account_setup.sql");
         for (Path migration : migrations) run(Files.readString(migration, StandardCharsets.UTF_8));
 
         db.sql("insert into auth.users (id, email) values (cast(:id as uuid), 'cctv-migration@opalzora.test')").param("id", PROFILE).update();

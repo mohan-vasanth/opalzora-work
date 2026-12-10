@@ -1,4 +1,4 @@
--- =====================================================================================
+                                                                                                                                                                                        -- =====================================================================================
 -- Opalzora Live View — migration 1 of 2: schema, tables, constraints, indexes, triggers
 --
 -- STATUS: FOR REVIEW. NOT APPLIED TO SUPABASE.
