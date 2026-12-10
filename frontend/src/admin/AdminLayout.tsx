@@ -105,9 +105,17 @@ export function AdminLayout() {
 }
 
 export function PageHeader({ title, lead, crumb, actions }: { title: string; lead?: string; crumb?: React.ReactNode; actions?: React.ReactNode }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const showBack = location.pathname !== '/admin';
   return (
     <div className="ad-page-h">
       <div>
+        {showBack && (
+          <button type="button" className="ad-back" onClick={() => navigate(-1)}>
+            <Icon name="left" /> Back
+          </button>
+        )}
         {crumb && <div className="ad-crumb">{crumb}</div>}
         <h1>{title}</h1>
         {lead && <p>{lead}</p>}
