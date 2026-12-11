@@ -6,6 +6,42 @@ import { useToast } from '../ui/Feedback';
 import { Modal } from '../ui/Modal';
 import type { Customer } from '../types';
 
+/** The message shared with the customer. Built client-side only — the password never goes back to the server. */
+export function buildWelcomeMessage({
+  fullName,
+  email,
+  temporaryPassword,
+  loginUrl,
+}: {
+  fullName: string;
+  email: string;
+  temporaryPassword: string;
+  loginUrl: string;
+}): string {
+  return [
+    `Hello ${fullName}, your OPALZORA Live View account is ready.`,
+    '',
+    `Email: ${email}`,
+    `Temporary password: ${temporaryPassword}`,
+    '',
+    `Sign in here: ${loginUrl}`,
+    '',
+    'Please change your password the first time you sign in.',
+  ].join('\n');
+}
+
+/** A wa.me link needs digits only (country code + number, no +, spaces or dashes). */
+export function whatsAppDigits(phone: string): string {
+  return phone.replace(/\D/g, '');
+}
+
+/** null when there is no phone number to share to. */
+export function buildWhatsAppLink(phone: string, message: string): string | null {
+  const digits = whatsAppDigits(phone);
+  if (!digits) return null;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
 /**
  * Client-side guidance only, mirroring the server's PasswordPolicy (backend/.../auth/PasswordPolicy.java):
  * the backend and Supabase Auth enforce the real rule. No "different from the current password" check here —
@@ -68,6 +104,83 @@ export function TempPasswordDialog({
   );
 }
 
+/**
+ * Shown once, right after a customer is created. The temporary password is never read back from the server — it is
+ * the exact value the admin just typed, held only in the parent's React state, and gone once this dialog closes.
+ */
+export function CredentialShareModal({
+  fullName,
+  email,
+  phone,
+  temporaryPassword,
+  onClose,
+}: {
+  fullName: string;
+  email: string;
+  phone: string | null;
+  temporaryPassword: string;
+  onClose(): void;
+}) {
+  const toast = useToast();
+  const [copiedEmail, setCopiedEmail] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+
+  const copy = async (text: string, mark: (v: boolean) => void) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      mark(true);
+    } catch {
+      toast.info('Copy is not available here. Select the text and copy it manually.');
+    }
+  };
+
+  const loginUrl = `${window.location.origin}/login`;
+  const message = buildWelcomeMessage({ fullName, email, temporaryPassword, loginUrl });
+  const whatsAppLink = phone ? buildWhatsAppLink(phone, message) : null;
+
+  return (
+    <Modal
+      title="Customer created"
+      onClose={onClose}
+      closeOnBackdrop={false}
+      footer={
+        <button className="ad-btn" data-autofocus onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <p style={{ lineHeight: 1.55 }}>
+        <b>{fullName}</b>’s account is ready. <b>The temporary password is shown only once</b> and cannot be viewed again. They
+        must change it at first sign-in.
+      </p>
+      <dl className="ad-dl" style={{ margin: '14px 0' }}>
+        <div>
+          <dt>Email</dt>
+          <dd>{email}</dd>
+        </div>
+      </dl>
+      <div className="ad-secret" data-testid="created-temp-password" style={{ margin: '0 0 14px' }}>
+        {temporaryPassword}
+      </div>
+      <div className="ad-actions">
+        <button className="ad-btn ghost" onClick={() => void copy(email, setCopiedEmail)}>
+          <Icon name="check" /> {copiedEmail ? 'Copied' : 'Copy email'}
+        </button>
+        <button className="ad-btn ghost" onClick={() => void copy(temporaryPassword, setCopiedPassword)}>
+          <Icon name="check" /> {copiedPassword ? 'Copied' : 'Copy password'}
+        </button>
+        {whatsAppLink ? (
+          <a className="ad-btn ghost" href={whatsAppLink} target="_blank" rel="noreferrer">
+            <Icon name="chat" /> Share via WhatsApp
+          </a>
+        ) : (
+          <span className="ad-hint">Add a phone number to share this over WhatsApp.</span>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** Create (no `customer`) or edit a customer. The sign-in email cannot be changed after creation. */
 export function CustomerFormModal({
   customer,
@@ -87,6 +200,7 @@ export function CustomerFormModal({
   const [busy, setBusy] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
+  const [created, setCreated] = useState<Customer | null>(null);
 
   const passwordRuleList = temporaryPasswordRules(temporaryPassword);
   const passwordType = showPassword ? 'text' : 'password';
@@ -109,13 +223,13 @@ export function CustomerFormModal({
         const updated = await api.updateCustomer(customer.id, { fullName: fullName.trim(), phone: phone.trim() || null });
         onSaved(updated);
       } else {
-        const created = await api.createCustomer({
+        const result = await api.createCustomer({
           fullName: fullName.trim(),
           email: email.trim(),
           phone: phone.trim() || null,
           temporaryPassword,
         });
-        onSaved(created);
+        setCreated(result); // show the credentials once, instead of closing straight away
       }
     } catch (err) {
       const f = formError(err);
@@ -127,6 +241,22 @@ export function CustomerFormModal({
       setBusy(false);
     }
   };
+
+  if (created) {
+    return (
+      <CredentialShareModal
+        fullName={created.fullName}
+        email={created.email}
+        phone={created.phone}
+        temporaryPassword={temporaryPassword}
+        onClose={() => {
+          setTemporaryPassword(''); // cleared from state the moment the admin is done with it
+          onSaved(created);
+          onClose();
+        }}
+      />
+    );
+  }
 
   return (
     <Modal

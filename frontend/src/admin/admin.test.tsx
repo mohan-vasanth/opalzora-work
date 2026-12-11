@@ -6,8 +6,16 @@ import { makeAdminApi } from '../test/fakeAdminApi';
 import { renderAdminAt, userOf } from '../test/renderAdmin';
 import { checkPhotoFiles, MAX_BYTES } from './ui/PhotoUploader';
 import { describeInspectionChange } from './pages/AdminInspectionsPage';
+import { buildWelcomeMessage, buildWhatsAppLink, whatsAppDigits } from './pages/customerParts';
 
 const file = (name: string, type: string, size = 1000) => new File([new Uint8Array(size)], name, { type });
+
+/** jsdom has no Clipboard API; stub it so Copy buttons can be exercised. */
+function mockClipboard() {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  return writeText;
+}
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -83,13 +91,39 @@ describe('access to the admin area', () => {
   });
 });
 
+describe('customer credential sharing helpers', () => {
+  it('strips everything but digits for the wa.me number', () => {
+    expect(whatsAppDigits('+91 98765 43210')).toBe('919876543210');
+    expect(whatsAppDigits('98765-43210')).toBe('9876543210');
+  });
+
+  it('returns null when there is no usable phone number', () => {
+    expect(buildWhatsAppLink('', 'hello')).toBeNull();
+    expect(buildWhatsAppLink('   ', 'hello')).toBeNull();
+  });
+
+  it('includes the name, email, password, login URL and the change-password instruction in the message', () => {
+    const message = buildWelcomeMessage({
+      fullName: 'Test Customer',
+      email: 'test@opalzora.test',
+      temporaryPassword: 'Secret1234',
+      loginUrl: 'https://app.example/login',
+    });
+    expect(message).toContain('Test Customer');
+    expect(message).toContain('test@opalzora.test');
+    expect(message).toContain('Secret1234');
+    expect(message).toContain('https://app.example/login');
+    expect(message.toLowerCase()).toContain('change your password');
+  });
+});
+
 describe('customer management', () => {
   const fillBasics = async (user: ReturnType<typeof userEvent.setup>, name: string, email: string) => {
     await user.type(screen.getByLabelText('Full name'), name);
     await user.type(screen.getByLabelText('Email (sign-in)'), email);
   };
 
-  it('creates a customer using only the four fields and keeps the temporary password out of the response and UI', async () => {
+  it('creates a customer using only the four fields, then shows the credentials once before closing', async () => {
     const log = vi.spyOn(console, 'log');
     const api = makeAdminApi();
     const user = userEvent.setup();
@@ -101,19 +135,81 @@ describe('customer management', () => {
     expect(screen.queryByLabelText(/username/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create customer' }));
 
-    await screen.findByText('Customer Lakshmi Narayan created.');
-    expect(screen.queryByTestId('temp-password')).not.toBeInTheDocument();
     expect(api.createCustomer).toHaveBeenCalledWith({
       fullName: 'Lakshmi Narayan',
       email: 'lakshmi@opalzora.test',
       phone: null,
       temporaryPassword: 'FirstLogin42',
     });
+    // the credentials are shown once, right here, before the customer list is even told
+    expect(await screen.findByRole('dialog', { name: 'Customer created' })).toBeInTheDocument();
+    expect(screen.getByTestId('created-temp-password')).toHaveTextContent('FirstLogin42');
+    expect(screen.queryByText('Customer Lakshmi Narayan created.')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await screen.findByText('Customer Lakshmi Narayan created.');
+    expect(screen.queryByTestId('created-temp-password')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('FirstLogin42');
     // not in any browser storage, and never logged
     const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
     expect(stored).not.toContain('FirstLogin42');
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('shows Copy email / Copy password actions, and only offers WhatsApp sharing when a phone number was entered', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    // user-event installs its own navigator.clipboard stub during setup(), so our mock must win by being applied after.
+    const writeText = mockClipboard();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'No Phone Person', 'nophone@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+
+    await screen.findByRole('dialog', { name: 'Customer created' });
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Add a phone number to share this over WhatsApp.')).toBeInTheDocument();
+
+    const copyEmailBtn = screen.getByRole('button', { name: 'Copy email' });
+    await user.click(copyEmailBtn);
+    expect(writeText).toHaveBeenCalledWith('nophone@opalzora.test');
+    await user.click(screen.getByRole('button', { name: 'Copy password' }));
+    expect(writeText).toHaveBeenCalledWith('FirstLogin42');
+    expect(await screen.findAllByText('Copied')).toHaveLength(2);
+  });
+
+  it('builds a wa.me link with the digits-only phone number and a message with the name, email, password and login URL', async () => {
+    const api = makeAdminApi();
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), api);
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Whats App', 'whatsapp@opalzora.test');
+    await user.type(screen.getByLabelText('Phone (optional)'), '+91 98765 43210');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+
+    const link = await screen.findByRole('link', { name: /Share via WhatsApp/ });
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('https://wa.me/919876543210?text=')).toBe(true);
+    const message = decodeURIComponent(href.split('?text=')[1]);
+    expect(message).toContain('Whats App');
+    expect(message).toContain('whatsapp@opalzora.test');
+    expect(message).toContain('FirstLogin42');
+    expect(message).toContain('/login');
+    expect(message.toLowerCase()).toContain('change your password');
+  });
+
+  it('a failed creation shows the server error and never opens the credentials dialog', async () => {
+    const createCustomer = vi.fn().mockRejectedValue(new ApiError('CONFLICT', 'x', 409, { email: 'A customer with this email already exists.' }));
+    const user = userEvent.setup();
+    renderAdminAt('/admin/customers', userOf('ADMIN'), makeAdminApi({ createCustomer }));
+    await user.click(await screen.findByRole('button', { name: /New customer/ }));
+    await fillBasics(user, 'Dup Person', 'priya@opalzora.test');
+    await user.type(screen.getByLabelText('Temporary password'), 'FirstLogin42');
+    await user.click(screen.getByRole('button', { name: 'Create customer' }));
+    expect(await screen.findByText('A customer with this email already exists.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Customer created' })).not.toBeInTheDocument();
   });
 
   it('the password field is masked by default and can be revealed with Show/Hide', async () => {
