@@ -73,6 +73,12 @@ public class CustomerRepository {
         return n == null ? 0 : n;
     }
 
+    /** Only a CUSTOMER row with no projects can reach here; CustomerService checks that first. */
+    public boolean delete(UUID id) {
+        return jdbc.sql("delete from liveview.profiles where id = :id and role = 'CUSTOMER'")
+                .param("id", id).update() == 1;
+    }
+
     public boolean update(UUID id, String fullName, String phone) {
         return jdbc.sql("update liveview.profiles set full_name = :n, phone = :p where id = :id and role = 'CUSTOMER'")
                 .param("n", fullName).param("p", phone).param("id", id).update() == 1;

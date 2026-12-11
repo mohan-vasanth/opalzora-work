@@ -17,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -71,6 +72,12 @@ public class CustomerAdminController {
     public ApiResponse<StatusResult> status(@AuthenticationPrincipal LiveViewPrincipal admin, @PathVariable UUID id,
                                             @Valid @RequestBody CustomerDtos.StatusRequest body, HttpServletRequest req) {
         return ApiResponse.ok(service.setActive(id, body.active(), admin, req.getRemoteAddr()));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal LiveViewPrincipal admin, @PathVariable UUID id, HttpServletRequest req) {
+        service.delete(id, admin, req.getRemoteAddr());
     }
 
     @PostMapping("/{id}/reset-password")

@@ -142,6 +142,28 @@ public class CustomerService {
         return new StatusResult(get(id), providerSynced);
     }
 
+    /**
+     * A customer with any project cannot be deleted (the database enforces this too): reassign or remove their
+     * projects first. Deletion is permanent and, unlike deactivation, cannot be undone.
+     */
+    public void delete(UUID id, LiveViewPrincipal admin, String ip) {
+        Customer current = get(id);
+        if (current.projectCount() > 0) {
+            throw ApiException.conflict(null, "This customer still has projects assigned. Remove or reassign them before deleting the account.");
+        }
+        streams.revokeUser(id, "CUSTOMER_DELETED");
+        boolean idpRemoved;
+        try {
+            idpRemoved = idp.deleteUser(id);
+        } catch (RuntimeException ignored) {
+            idpRemoved = false;
+        }
+        if (!customers.delete(id)) throw ApiException.notFound();
+        if (!idpRemoved) log.warn("Customer {} deleted here, but the identity provider did not confirm removal", id);
+        audit.record(new AuditService.Entry(admin.id(), admin.role(), AuditAction.CUSTOMER_DELETED, "customer", id.toString(), null,
+                Map.of("providerSynced", idpRemoved), ip));
+    }
+
     public CustomerWithPassword resetPassword(UUID id, LiveViewPrincipal admin, String ip) {
         rateLimiter.check("admin-customer-reset:" + admin.id(), 60, Duration.ofMinutes(15));
         String temporaryPassword = TemporaryPassword.generate();
